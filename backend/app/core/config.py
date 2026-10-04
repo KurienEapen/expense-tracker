@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     BOOTSTRAP_DEVICE_ID: str = "pixel-companion-01"
     BOOTSTRAP_DEVICE_SECRET: str = "dev_secret_change_in_production_32bytes"
     
+    # Data collection cutoff: Ignore all data prior to October 1, 2026
+    DATA_COLLECTION_START_DATE: str = "2026-10-01T00:00:00"
+    
     # Telegram Alerting (configured in Phase 5)
     TELEGRAM_BOT_TOKEN: Optional[str] = None
     TELEGRAM_CHAT_ID: Optional[str] = None

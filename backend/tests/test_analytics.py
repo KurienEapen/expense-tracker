@@ -5,9 +5,7 @@ from sqlalchemy.orm import Session
 from app.main import app
 from app.models.transaction import Transaction
 
-client = TestClient(app)
-
-def test_monthly_trends_analytics_endpoint(db: Session):
+def test_monthly_trends_analytics_endpoint(client, db: Session):
     # Seed mock debit transactions across two different months
     t1 = Transaction(
         source="sms_ingest",

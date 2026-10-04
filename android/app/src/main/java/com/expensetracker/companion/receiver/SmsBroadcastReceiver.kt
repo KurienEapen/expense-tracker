@@ -44,6 +44,10 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
                 continue
             }
             val receivedAtMs = parts.firstOrNull()?.timestampMillis ?: System.currentTimeMillis()
+            if (receivedAtMs < 1790793000000L) { // 2026-10-01T00:00:00+05:30
+                Log.d(TAG, "Ignoring SMS received before October 1, 2026 cutoff: $receivedAtMs")
+                continue
+            }
 
             // Redact full card numbers, CVVs, OTPs (keeps last-4)
             val redactedBody = CryptoUtils.redactSensitiveInfo(fullBody)

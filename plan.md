@@ -53,6 +53,7 @@
 | **D18** | **Static Asset Delivery** | **Cache-Busting Query Params + No-Cache Middleware** | Added HTTP headers (`Cache-Control: no-cache, no-store, must-revalidate`) and asset versioning (`app.js?v=...`) to ensure companion WebViews always run fresh code. | **Locked & Implemented** |
 | **D19** | **Statement Reconciliation** | **Phase 7: Offline Bank PDF/CSV Parser** | Safety net feature to import monthly bank statements and perform 3-way gap analysis (Missing from SMS, Orphaned SMS, Amount Mismatches). | **In Progress / Planned** |
 | **D20** | **Database Disaster Recovery** | **Litestream Continuous Replication** | SQLite WAL continuous replication stream direct to Cloudflare R2 / AWS S3 for zero-maintenance off-site backups. | **Planned** |
+| **D21** | **Data Cutoff (Oct 2026)** | **October 1, 2026 Ingestion Floor & Purge** | All pre-October 2026 historical test/seed data (470 transactions, 543 raw messages) purged. Ingestion pipeline enforces `DATA_COLLECTION_START_DATE = 2026-10-01T00:00:00` rejecting prior payloads; Android app floors backfill to Oct 1. | **Locked & Implemented** |
 
 ---
 

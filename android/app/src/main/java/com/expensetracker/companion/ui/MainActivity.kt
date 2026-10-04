@@ -221,13 +221,13 @@ class MainActivity : AppCompatActivity() {
             binding.btnBackfillAction.isEnabled = false
             binding.btnBackfillAction.text = "Scanning..."
             lifecycleScope.launch {
-                val count = SmsBackfillHelper(this@MainActivity).backfillRecentBankSms(90)
+                val count = SmsBackfillHelper(this@MainActivity).backfillRecentBankSms(30)
                 binding.btnBackfillAction.isEnabled = true
                 binding.btnBackfillAction.text = "Backfill"
                 if (count > 0) {
-                    showSnackbar("$count historical bank messages queued for server sync.")
+                    showSnackbar("$count bank messages from October queued for server sync.")
                 } else {
-                    showSnackbar("No new bank messages found in last 90 days.")
+                    showSnackbar("No new bank messages found since October 1, 2026.")
                 }
             }
         }

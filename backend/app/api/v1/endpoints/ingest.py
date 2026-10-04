@@ -11,6 +11,7 @@ from app.models.transaction import Transaction
 from pydantic import BaseModel
 from app.schemas.ingest import IngestPayload, IngestResponse
 from app.core.security import compute_idempotency_key
+from app.core.config import settings
 from app.parser.reparse import reparse_raw_message
 
 router = APIRouter()
@@ -21,6 +22,15 @@ def ingest_message(
     db: Session = Depends(get_db),
     device: Device = Depends(authenticate_device)
 ):
+    # 0. Enforce data collection cutoff date (ignore all pre-October 2026 data)
+    received_utc = datetime.utcfromtimestamp(payload.received_at_ms / 1000.0)
+    cutoff = datetime.fromisoformat(settings.DATA_COLLECTION_START_DATE)
+    if received_utc < cutoff:
+        return IngestResponse(
+            status="ignored",
+            message=f"Message timestamp {received_utc.isoformat()} is prior to data collection cutoff ({settings.DATA_COLLECTION_START_DATE})"
+        )
+
     # 1. Calculate canonical idempotency key
     canonical_key = compute_idempotency_key(
         sender=payload.sender,
@@ -44,7 +54,6 @@ def ingest_message(
     location_json = json.dumps(payload.location.model_dump()) if payload.location else None
     
     # 4. Construct and persist RawMessage
-    received_utc = datetime.utcfromtimestamp(payload.received_at_ms / 1000.0)
     raw_message = RawMessage(
         idempotency_key=idempotency_key,
         source=payload.source,

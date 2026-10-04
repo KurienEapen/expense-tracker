@@ -20,7 +20,7 @@ class IngestPayload(BaseModel):
     app_version: Optional[str] = None
 
 class IngestResponse(BaseModel):
-    status: Literal["stored", "duplicate"]
+    status: Literal["stored", "duplicate", "ignored"]
     raw_id: Optional[int] = None
     message: Optional[str] = None
     parsed_transaction_id: Optional[int] = None

@@ -18,7 +18,10 @@ class SmsBackfillHelper(private val context: Context) {
         val whitelist = prefs.getSenderWhitelistSet()
         val db = AppDatabase.getDatabase(context)
 
-        val cutoffMs = System.currentTimeMillis() - (daysBack.toLong() * 24 * 60 * 60 * 1000)
+        // Hard cutoff: Never backfill SMS received before October 1, 2026
+        val octoberCutoffMs = 1790793000000L // 2026-10-01T00:00:00+05:30
+        val requestedCutoffMs = System.currentTimeMillis() - (daysBack.toLong() * 24 * 60 * 60 * 1000)
+        val cutoffMs = maxOf(requestedCutoffMs, octoberCutoffMs)
         val uri: Uri = Telephony.Sms.Inbox.CONTENT_URI
         val projection = arrayOf(
             Telephony.Sms.ADDRESS,
