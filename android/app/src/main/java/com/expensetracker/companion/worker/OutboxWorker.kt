@@ -114,21 +114,33 @@ class OutboxWorker(
                                 totalSynced++
                                 Log.d(TAG, "Synced message ${item.id} (status: ${response.code})")
 
-                                // If ambiguous, trigger actionable 1-tap review notification
+                                // If ambiguous, split candidate, or amount >= 500, trigger actionable notification
                                 if (!respBodyStr.isNullOrEmpty()) {
                                     try {
                                         val respJson = JsonParser.parseString(respBodyStr).asJsonObject
                                         val needsReview = respJson.get("needs_review")?.asBoolean ?: false
+                                        val isSplitCandidate = respJson.get("is_split_candidate")?.asBoolean ?: false
                                         val txnId = respJson.get("parsed_transaction_id")?.let { if (it.isJsonNull) -1 else it.asInt } ?: -1
-                                        val merchant = respJson.get("merchant")?.let { if (it.isJsonNull) null else it.asString }
+                                        val merchant = respJson.get("merchant")?.let { if (it.isJsonNull) null else it.asString } ?: "Expense"
                                         val amountInr = respJson.get("amount_inr")?.let { if (it.isJsonNull) null else it.asDouble }
+                                        val category = respJson.get("category")?.let { if (it.isJsonNull) null else it.asString }
+                                        val locationName = respJson.get("location_name")?.let { if (it.isJsonNull) null else it.asString }
 
-                                        if (needsReview && txnId > 0 && amountInr != null) {
-                                            val locationName = respJson.get("location_name")?.let { if (it.isJsonNull) null else it.asString }
-                                            showAmbiguityNotification(context, txnId, merchant ?: "Unknown", amountInr, locationName)
+                                        val shouldNotify = (needsReview || isSplitCandidate || (amountInr != null && amountInr >= 500.0))
+                                        if (shouldNotify && txnId > 0 && amountInr != null) {
+                                            showExpenseNotification(
+                                                context = context,
+                                                txnId = txnId,
+                                                merchant = merchant,
+                                                amountInr = amountInr,
+                                                category = category,
+                                                needsReview = needsReview,
+                                                isSplitCandidate = isSplitCandidate,
+                                                locationName = locationName
+                                            )
                                         }
                                     } catch (e: Exception) {
-                                        Log.w(TAG, "Error checking ambiguity review: ${e.message}")
+                                        Log.w(TAG, "Error checking expense review notification: ${e.message}")
                                     }
                                 }
                             } else if (response.code == 401 || response.code == 403) {
@@ -152,11 +164,14 @@ class OutboxWorker(
             return totalSynced
         }
 
-        private fun showAmbiguityNotification(
+        private fun showExpenseNotification(
             context: Context,
             txnId: Int,
             merchant: String,
             amountInr: Double,
+            category: String?,
+            needsReview: Boolean,
+            isSplitCandidate: Boolean,
             locationName: String? = null
         ) {
             val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -164,43 +179,99 @@ class OutboxWorker(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Expense Category Review",
+                    "Expense Actions & Split Alerts",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Prompts for 1-tap categorization only when merchant is ambiguous"
+                    description = "Prompts for quick 1-tap bill split, category review, or non-expense dismissal"
                 }
                 notifManager.createNotificationChannel(channel)
             }
 
-            fun createAction(categoryLabel: String, categoryVal: String, reqCode: Int): NotificationCompat.Action {
+            // Pending intent to open app when tapping notification body
+            val openAppIntent = Intent(context, com.expensetracker.companion.ui.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("open_txn_id", txnId)
+            }
+            val openPendingIntent = PendingIntent.getActivity(
+                context,
+                txnId * 10,
+                openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            // Helper to build action buttons
+            fun buildAction(
+                label: String,
+                actionType: String,
+                categoryVal: String? = null,
+                reqCode: Int
+            ): NotificationCompat.Action {
                 val intent = Intent(context, CategoryActionReceiver::class.java).apply {
                     putExtra(CategoryActionReceiver.EXTRA_TXN_ID, txnId)
-                    putExtra(CategoryActionReceiver.EXTRA_CATEGORY, categoryVal)
+                    putExtra(CategoryActionReceiver.EXTRA_ACTION_TYPE, actionType)
+                    putExtra(CategoryActionReceiver.EXTRA_AMOUNT_INR, amountInr)
                     putExtra(CategoryActionReceiver.EXTRA_NOTIFICATION_ID, txnId)
+                    if (categoryVal != null) {
+                        putExtra(CategoryActionReceiver.EXTRA_CATEGORY, categoryVal)
+                    }
                 }
                 val pendingIntent = PendingIntent.getBroadcast(
                     context,
-                    reqCode + (txnId * 10),
+                    reqCode + (txnId * 100),
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                return NotificationCompat.Action.Builder(0, categoryLabel, pendingIntent).build()
+                return NotificationCompat.Action.Builder(0, label, pendingIntent).build()
             }
 
             val formattedAmount = String.format(Locale.getDefault(), "₹%.2f", amountInr)
-            val subText = if (!locationName.isNullOrBlank()) "$locationName • Tap category to save:" else "Tap category to save and remember:"
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            val title = "$formattedAmount at $merchant"
+
+            val subText = when {
+                isSplitCandidate && needsReview -> "Split candidate • Needs review"
+                isSplitCandidate -> "Split candidate? Tap ½ Split or dismiss:"
+                needsReview -> "Uncategorized expense. Tap category or dismiss:"
+                else -> "${category ?: "Expense"} • Tap to split or dismiss:"
+            }
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("$formattedAmount at $merchant")
+                .setContentTitle(title)
                 .setContentText(subText)
+                .setContentIntent(openPendingIntent)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .addAction(createAction("🍔 Dining", "Food & Dining", 1))
-                .addAction(createAction("🛒 Groceries", "Groceries & Essentials", 2))
-                .addAction(createAction("🛍️ Shopping", "Shopping & E-Commerce", 3))
-                .build()
 
-            notifManager.notify(txnId, notif)
+            if (!locationName.isNullOrBlank()) {
+                builder.setSubText(locationName)
+            }
+
+            // Action 1: Half Split (always useful for amounts >= 500 or split candidates)
+            builder.addAction(
+                buildAction("½ Split", CategoryActionReceiver.ACTION_SPLIT_HALF, null, 1)
+            )
+
+            // Action 2: Not an Expense (dismiss & ignore future bank noise)
+            builder.addAction(
+                buildAction("❌ Not Expense", CategoryActionReceiver.ACTION_DISMISS_NOT_EXPENSE, null, 2)
+            )
+
+            // Action 3: Quick Category if needsReview, or Open/Review
+            if (needsReview) {
+                builder.addAction(
+                    buildAction("🍔 Dining", CategoryActionReceiver.ACTION_CATEGORIZE, "Food & Dining", 3)
+                )
+            } else {
+                builder.addAction(
+                    NotificationCompat.Action.Builder(
+                        0,
+                        "🏷️ Review",
+                        openPendingIntent
+                    ).build()
+                )
+            }
+
+            notifManager.notify(txnId, builder.build())
         }
 
         fun enqueue(context: Context) {

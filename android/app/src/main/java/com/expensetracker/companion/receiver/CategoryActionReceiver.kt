@@ -25,42 +25,76 @@ class CategoryActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val txnId = intent.getIntExtra(EXTRA_TXN_ID, -1)
-        val category = intent.getStringExtra(EXTRA_CATEGORY) ?: return
         val notifId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, txnId)
+        val actionType = intent.getStringExtra(EXTRA_ACTION_TYPE) ?: ACTION_CATEGORIZE
 
         if (txnId <= 0) return
-
-        Log.i(TAG, "User selected category '$category' for txn #$txnId from notification")
 
         // Dismiss the notification immediately for snappy user experience
         val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notifManager.cancel(notifId)
 
-        // Asynchronously post to backend
         val prefs = PreferencesManager(context)
         val serverUrl = prefs.serverUrl.trim().trimEnd('/')
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val jsonPayload = JsonObject().apply {
-                    addProperty("category", category)
-                }
-                val reqBody = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-
-                val request = Request.Builder()
-                    .url("$serverUrl/api/v1/categories/$txnId/categorize")
-                    .post(reqBody)
-                    .build()
-
-                httpClient.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) {
-                        Log.i(TAG, "Successfully categorized txn #$txnId as '$category'. Merchant memory learned.")
-                    } else {
-                        Log.w(TAG, "Failed to submit category: HTTP ${response.code}")
+                when (actionType) {
+                    ACTION_SPLIT_HALF -> {
+                        val amountInr = intent.getDoubleExtra(EXTRA_AMOUNT_INR, 0.0)
+                        val myShare = amountInr / 2.0
+                        val jsonPayload = JsonObject().apply {
+                            addProperty("my_share_inr", myShare)
+                            addProperty("ratio_label", "1/2")
+                        }
+                        val reqBody = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                        val request = Request.Builder()
+                            .url("$serverUrl/api/v1/transactions/$txnId/split")
+                            .post(reqBody)
+                            .build()
+                        httpClient.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                Log.i(TAG, "Successfully split txn #$txnId (1/2, my share ₹$myShare)")
+                            } else {
+                                Log.w(TAG, "Failed to split txn #$txnId: HTTP ${response.code}")
+                            }
+                        }
+                    }
+                    ACTION_DISMISS_NOT_EXPENSE -> {
+                        val reqBody = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+                        val request = Request.Builder()
+                            .url("$serverUrl/api/v1/categories/$txnId/dismiss-non-transactional")
+                            .post(reqBody)
+                            .build()
+                        httpClient.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                Log.i(TAG, "Successfully dismissed txn #$txnId as non-transactional and learned ignore rule")
+                            } else {
+                                Log.w(TAG, "Failed to dismiss txn #$txnId: HTTP ${response.code}")
+                            }
+                        }
+                    }
+                    ACTION_CATEGORIZE -> {
+                        val category = intent.getStringExtra(EXTRA_CATEGORY) ?: return@launch
+                        val jsonPayload = JsonObject().apply {
+                            addProperty("category", category)
+                        }
+                        val reqBody = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                        val request = Request.Builder()
+                            .url("$serverUrl/api/v1/categories/$txnId/categorize")
+                            .post(reqBody)
+                            .build()
+                        httpClient.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                Log.i(TAG, "Successfully categorized txn #$txnId as '$category'. Merchant memory learned.")
+                            } else {
+                                Log.w(TAG, "Failed to submit category: HTTP ${response.code}")
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Network exception submitting category: ${e.message}")
+                Log.e(TAG, "Network exception handling notification action ($actionType): ${e.message}")
             }
         }
     }
@@ -70,5 +104,11 @@ class CategoryActionReceiver : BroadcastReceiver() {
         const val EXTRA_TXN_ID = "extra_txn_id"
         const val EXTRA_CATEGORY = "extra_category"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
+        const val EXTRA_ACTION_TYPE = "extra_action_type"
+        const val EXTRA_AMOUNT_INR = "extra_amount_inr"
+
+        const val ACTION_CATEGORIZE = "categorize"
+        const val ACTION_SPLIT_HALF = "split_half"
+        const val ACTION_DISMISS_NOT_EXPENSE = "dismiss_not_expense"
     }
 }

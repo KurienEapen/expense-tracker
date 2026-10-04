@@ -25,6 +25,7 @@ class IngestResponse(BaseModel):
     message: Optional[str] = None
     parsed_transaction_id: Optional[int] = None
     needs_review: bool = False
+    is_split_candidate: bool = False
     merchant: Optional[str] = None
     amount_inr: Optional[float] = None
     category: Optional[str] = None

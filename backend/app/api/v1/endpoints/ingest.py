@@ -76,12 +76,29 @@ def ingest_message(
 
     # 5. Automatically parse message into Transaction record
     txn = reparse_raw_message(db, raw_message)
+
+    # Calculate whether this expense is an eligible candidate for group split
+    is_split_candidate = False
+    if txn and txn.transaction_type == "debit" and txn.amount_paise:
+        amt_inr = txn.amount_paise / 100.0
+        cat_lower = (txn.category or "").lower()
+        non_splittable = ['transfers', 'rewards & cashback', 'loans', 'loan']
+        if not any(k in cat_lower for k in non_splittable):
+            if any(k in cat_lower for k in ['food', 'dining', 'restaurant', 'cafe']) and amt_inr >= 350:
+                is_split_candidate = True
+            elif any(k in cat_lower for k in ['travel', 'entertainment', 'movie', 'hotel']) and amt_inr >= 500:
+                is_split_candidate = True
+            elif any(k in cat_lower for k in ['grocery', 'shopping']) and amt_inr >= 1000:
+                is_split_candidate = True
+            elif amt_inr >= 500:
+                is_split_candidate = True
     
     return IngestResponse(
         status="stored",
         raw_id=raw_message.id,
         parsed_transaction_id=txn.id if txn else None,
         needs_review=txn.needs_review if txn else False,
+        is_split_candidate=is_split_candidate,
         merchant=txn.merchant_clean if txn else None,
         amount_inr=(txn.amount_paise / 100.0) if txn else None,
         category=txn.category if txn else None,
