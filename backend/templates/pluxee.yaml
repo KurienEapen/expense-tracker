@@ -11,8 +11,8 @@
     txn_date: 3
     merchant: 4
   test_cases:
-    - input: "Rs. 280.19 spent from Pluxee  Meal wallet, card no.xx2717 on 1-10-2026 21:04:22 at ETERNAL LIM . Avl bal Rs.15434.33. Not you call 18002106919"
+    - input: "Rs. 111.11 spent from Pluxee  Meal wallet, card no.xx1111 on 2-11-2026 10:00:00 at SAMPLE FOODS . Avl bal Rs.1000.00. Not you call 18000000000"
       expected:
-        amount_paise: 28019
-        card_last4: "2717"
-        merchant: "Eternal Lim"
+        amount_paise: 11111
+        card_last4: "1111"
+        merchant: "Sample Foods"
