@@ -50,16 +50,16 @@ class UnreviewedAdapter(
 
         // Reset click listeners on chips
         binding.chipDining.setOnClickListener {
-            onCategorize(item, "Dining", holder.adapterPosition)
+            onCategorize(item, "Food & Dining", holder.adapterPosition)
         }
         binding.chipGroceries.setOnClickListener {
-            onCategorize(item, "Groceries", holder.adapterPosition)
+            onCategorize(item, "Groceries & Essentials", holder.adapterPosition)
         }
         binding.chipShopping.setOnClickListener {
-            onCategorize(item, "Shopping", holder.adapterPosition)
+            onCategorize(item, "Shopping & E-Commerce", holder.adapterPosition)
         }
         binding.chipTravel.setOnClickListener {
-            onCategorize(item, "Travel", holder.adapterPosition)
+            onCategorize(item, "Travel & Commute", holder.adapterPosition)
         }
         binding.chipFuel.setOnClickListener {
             onCategorize(item, "Fuel", holder.adapterPosition)

@@ -23,6 +23,8 @@ def apply_categorization_to_transaction(db: Session, txn: Transaction) -> bool:
         txn.reviewed_at_utc = datetime.utcnow()
     return not res.needs_review
 
+from app.categorizer.catalog import normalize_category_name
+
 def learn_and_categorize(
     db: Session,
     txn_id: int,
@@ -38,7 +40,9 @@ def learn_and_categorize(
     if not txn:
         return None
 
-    txn.category = category
+    canonical_cat = normalize_category_name(category)
+
+    txn.category = canonical_cat
     txn.needs_review = False
     txn.review_source = review_source
     txn.reviewed_at_utc = datetime.utcnow()
@@ -48,12 +52,12 @@ def learn_and_categorize(
         pattern = txn.merchant_clean.strip().lower()
         existing_rule = db.query(MerchantRule).filter(MerchantRule.pattern == pattern).first()
         if existing_rule:
-            existing_rule.category = category
+            existing_rule.category = canonical_cat
             existing_rule.updated_at_utc = datetime.utcnow()
         else:
             new_rule = MerchantRule(
                 pattern=pattern,
-                category=category,
+                category=canonical_cat,
                 is_user_defined=True,
                 confidence=1.0,
                 created_at_utc=datetime.utcnow()
@@ -66,7 +70,7 @@ def learn_and_categorize(
             Transaction.needs_review == True
         ).all()
         for other in other_txns:
-            other.category = category
+            other.category = canonical_cat
             other.needs_review = False
             other.review_source = "learned_cascade"
             other.reviewed_at_utc = datetime.utcnow()

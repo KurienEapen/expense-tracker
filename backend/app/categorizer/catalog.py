@@ -71,6 +71,61 @@ COMPILED_CATALOG: Dict[str, re.Pattern] = {
     for category, keywords in MERCHANT_CATEGORY_CATALOG.items()
 }
 
+CATEGORY_ALIASES: Dict[str, str] = {
+    "dining": "Food & Dining",
+    "food": "Food & Dining",
+    "food & dining": "Food & Dining",
+    "groceries": "Groceries & Essentials",
+    "grocery": "Groceries & Essentials",
+    "groceries & essentials": "Groceries & Essentials",
+    "shopping": "Shopping & E-Commerce",
+    "shopping & e-commerce": "Shopping & E-Commerce",
+    "travel": "Travel & Commute",
+    "commute": "Travel & Commute",
+    "travel & commute": "Travel & Commute",
+    "fuel": "Fuel",
+    "bills": "Bills & Utilities",
+    "utilities": "Bills & Utilities",
+    "bills & utilities": "Bills & Utilities",
+    "entertainment": "Entertainment & Subscriptions",
+    "subscriptions": "Entertainment & Subscriptions",
+    "entertainment & subscriptions": "Entertainment & Subscriptions",
+    "health": "Health & Medical",
+    "medical": "Health & Medical",
+    "health & medical": "Health & Medical",
+    "loan": "Loans",
+    "loans": "Loans",
+    "loans & emi": "Loans",
+    "transfer": "Transfers",
+    "transfers": "Transfers",
+    "transfers & payments": "Transfers",
+    "cashback": "Rewards & Cashback",
+    "rewards": "Rewards & Cashback",
+    "rewards & cashback": "Rewards & Cashback",
+}
+
+def normalize_category_name(category: Optional[str]) -> str:
+    """
+    Normalizes any category shorthand or alias to the canonical catalog category name.
+    e.g. 'Dining' -> 'Food & Dining', 'Transfer' -> 'Transfers', 'Groceries' -> 'Groceries & Essentials'.
+    """
+    if not category or not category.strip():
+        return "Uncategorized"
+    
+    clean = category.strip()
+    if clean in MERCHANT_CATEGORY_CATALOG:
+        return clean
+
+    clean_lower = clean.lower()
+    if clean_lower in CATEGORY_ALIASES:
+        return CATEGORY_ALIASES[clean_lower]
+
+    for cat_name in MERCHANT_CATEGORY_CATALOG.keys():
+        if clean_lower == cat_name.lower():
+            return cat_name
+
+    return clean
+
 def match_catalog_category(merchant: Optional[str]) -> Optional[str]:
     """
     Matches clean merchant name against curated keyword dictionary.

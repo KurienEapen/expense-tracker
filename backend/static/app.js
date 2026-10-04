@@ -558,10 +558,10 @@ async function loadUnreviewedQueue() {
 
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:4px;">
             <div style="display:flex; flex-wrap:wrap; gap:6px;">
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Dining')">Dining</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Groceries')">Groceries</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Shopping')">Shopping</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Travel')">Travel</button>
+              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Food & Dining')">Dining</button>
+              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Groceries & Essentials')">Groceries</button>
+              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Shopping & E-Commerce')">Shopping</button>
+              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Travel & Commute')">Travel</button>
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Fuel')">Fuel</button>
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Loans')">Loans</button>
             </div>

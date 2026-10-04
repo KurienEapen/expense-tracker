@@ -258,7 +258,7 @@ class UnreviewedBottomSheetFragment : BottomSheetDialogFragment() {
     }
 
     private fun showMoreCategoriesDialog(txn: UnreviewedTransaction, position: Int) {
-        val extraCategories = arrayOf("Utilities", "Entertainment", "Health", "Investment", "Loans", "Transfer", "Other")
+        val extraCategories = arrayOf("Bills & Utilities", "Entertainment & Subscriptions", "Health & Medical", "Loans", "Transfers", "Other")
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Choose Category")
             .setItems(extraCategories) { dialog, which ->
