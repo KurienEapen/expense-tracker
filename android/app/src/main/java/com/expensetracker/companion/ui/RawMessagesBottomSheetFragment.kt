@@ -56,6 +56,7 @@ class RawMessagesBottomSheetFragment : BottomSheetDialogFragment() {
         "Bills & Utilities",
         "Entertainment & Subscriptions",
         "Health & Medical",
+        "Loans",
         "Transfers",
         "Other"
     )

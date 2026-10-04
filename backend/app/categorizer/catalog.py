@@ -46,6 +46,16 @@ MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
         "apollo", "1mg", "tata 1mg", "pharmeasy", "netmeds", "medplus",
         "practo", "pharmacy", "chemist", "hospital", "clinic", "diagnostics"
     ],
+    "Loans": [
+        "loan", "emi", "repayment", "bajaj finance", "bajaj finserv",
+        "hdbfs", "hdb financial", "tata capital", "muthoot", "manappuram",
+        "cholamandalam", "shriram finance", "home loan", "car loan",
+        "personal loan", "gold loan", "education loan", "kreditbee",
+        "moneytap", "earlysalary", "fibe", "cashe", "navi loan", "navi",
+        "idfc first loan", "hdfc loan", "icici loan", "sbi loan", "axis loan",
+        "kotak loan", "fullerton", "iifl", "aditya birla finance",
+        "piramal capital", "l&t finance", "hero fincorp", "creditvidya"
+    ],
     "Transfers": [
         "credit card payment", "payment received", "towards your", "reversal",
         "interest", "online payment", "fund transfer", "paid you", "paid to"

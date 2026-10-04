@@ -54,6 +54,7 @@
 | **D19** | **Statement Reconciliation** | **Phase 7: Offline Bank PDF/CSV Parser** | Safety net feature to import monthly bank statements and perform 3-way gap analysis (Missing from SMS, Orphaned SMS, Amount Mismatches). | **In Progress / Planned** |
 | **D20** | **Database Disaster Recovery** | **Litestream Continuous Replication** | SQLite WAL continuous replication stream direct to Cloudflare R2 / AWS S3 for zero-maintenance off-site backups. | **Planned** |
 | **D21** | **Data Cutoff (Oct 2026)** | **Configurable Ingestion Floor & Historical Purge** | All pre-October 2026 historical test/seed data (470 transactions, 543 raw messages) purged. Ingestion pipeline enforces `DATA_COLLECTION_START_DATE = 2026-10-01T00:00:00` rejecting prior payloads. Companion app provides configurable `collection_start_date` setting with native DatePicker, flooring backfill, SMS receiver, and notification listener to that date. | **Locked & Implemented** |
+| **D22** | **Loans Category** | **First-Class Category & Heuristics** | Added `Loans` category to catalog with keywords for Indian NBFCs and bank loan debits (home loan, car loan, EMI, repayment, Bajaj Finance, HDBFS, Tata Capital, etc.). Excluded from automatic split-bill prompts, exposed in web/mobile review dialogs, filters, and budgets. | **Locked & Implemented** |
 
 ---
 
@@ -88,8 +89,8 @@
 - **Raw Reparse CLI & Service:** Reprocesses all or selected raw messages when a new template is registered.
 
 ### 4.3 Auto-Categorizer & Rules Engine (`backend/app/categorizer/`)
-- **Default Catalog:** 12 curated Indian expense categories:
-  - `Food & Dining`, `Groceries`, `Fuel`, `Shopping`, `Travel`, `Entertainment`, `Utilities`, `Healthcare`, `Personal Care`, `Education`, `Transfers`, `Income / Investments`.
+- **Default Catalog:** Curated Indian expense categories:
+  - `Food & Dining`, `Groceries & Essentials`, `Shopping & E-Commerce`, `Travel & Commute`, `Fuel`, `Bills & Utilities`, `Entertainment & Subscriptions`, `Health & Medical`, `Loans`, `Transfers`, `Rewards & Cashback`.
 - **Merchant Rule Precedence:** If a transaction merchant matches an existing `MerchantRule`, that category takes priority over generic keyword heuristics.
 - **Ignore Engine:** Regex patterns evaluate sender and body. When matched, raw messages are marked as `ignored` and omitted from the transaction ledger.
 

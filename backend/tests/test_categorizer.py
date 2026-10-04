@@ -18,6 +18,8 @@ def test_catalog_matching():
     assert match_catalog_category("Reliance Digital") == "Shopping & E-Commerce"
     assert match_catalog_category("Indian Oil Corp") == "Fuel"
     assert match_catalog_category("Uber") == "Travel & Commute"
+    assert match_catalog_category("Bajaj Finance") == "Loans"
+    assert match_catalog_category("HDFC Bank Loan Repayment") == "Loans"
     assert match_catalog_category("Unknown Random Shop") is None
 
 def test_categorize_transaction_engine(db):
