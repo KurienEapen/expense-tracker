@@ -102,6 +102,11 @@ class MainActivity : AppCompatActivity() {
         binding.etServerUrl.setText(prefs.serverUrl)
         binding.etDeviceId.setText(prefs.deviceId)
         binding.etDeviceSecret.setText(prefs.deviceSecret)
+        binding.etStartDate.setText(prefs.collectionStartDate)
+
+        binding.etStartDate.setOnClickListener {
+            showDatePicker()
+        }
 
         // Settings toggle button
         binding.btnToggleSettings.setOnClickListener {
@@ -118,13 +123,19 @@ class MainActivity : AppCompatActivity() {
 
         // Save settings
         binding.btnSaveSettings.setOnClickListener {
+            val newStartDate = binding.etStartDate.text.toString().trim()
+            if (!newStartDate.matches(Regex("""^\d{4}-\d{2}-\d{2}$"""))) {
+                showSnackbar("Please enter start date in YYYY-MM-DD format", isError = true)
+                return@setOnClickListener
+            }
             prefs.serverUrl = binding.etServerUrl.text.toString()
             prefs.deviceId = binding.etDeviceId.text.toString()
             prefs.deviceSecret = binding.etDeviceSecret.text.toString()
+            prefs.collectionStartDate = newStartDate
             isSettingsVisible = false
             binding.cardSettings.visibility = View.GONE
             binding.btnToggleSettings.text = "Settings"
-            showSnackbar("Configuration saved.")
+            showSnackbar("Configuration saved (Collecting from $newStartDate).")
             checkServerHealth()
         }
 
@@ -225,12 +236,35 @@ class MainActivity : AppCompatActivity() {
                 binding.btnBackfillAction.isEnabled = true
                 binding.btnBackfillAction.text = "Backfill"
                 if (count > 0) {
-                    showSnackbar("$count bank messages from October queued for server sync.")
+                    showSnackbar("$count bank messages from ${prefs.collectionStartDate} queued for server sync.")
                 } else {
-                    showSnackbar("No new bank messages found since October 1, 2026.")
+                    showSnackbar("No new bank messages found since ${prefs.collectionStartDate}.")
                 }
             }
         }
+    }
+
+    private fun showDatePicker() {
+        val currentStr = binding.etStartDate.text.toString().trim()
+        val cal = java.util.Calendar.getInstance()
+        try {
+            val parts = currentStr.split("-")
+            if (parts.size == 3) {
+                cal.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
+            }
+        } catch (_: Exception) {}
+
+        val picker = android.app.DatePickerDialog(
+            this,
+            { _, year, month, day ->
+                val formatted = String.format("%04d-%02d-%02d", year, month + 1, day)
+                binding.etStartDate.setText(formatted)
+            },
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH),
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+        picker.show()
     }
 
     private fun observeOutbox() {

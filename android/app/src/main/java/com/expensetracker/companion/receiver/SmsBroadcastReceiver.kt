@@ -44,8 +44,9 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
                 continue
             }
             val receivedAtMs = parts.firstOrNull()?.timestampMillis ?: System.currentTimeMillis()
-            if (receivedAtMs < 1790793000000L) { // 2026-10-01T00:00:00+05:30
-                Log.d(TAG, "Ignoring SMS received before October 1, 2026 cutoff: $receivedAtMs")
+            val startDateMs = prefs.getCollectionStartDateEpochMs()
+            if (receivedAtMs < startDateMs) {
+                Log.d(TAG, "Ignoring SMS received before collection start date cutoff ($startDateMs): $receivedAtMs")
                 continue
             }
 

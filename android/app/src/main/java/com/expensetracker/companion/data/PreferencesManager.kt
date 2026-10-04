@@ -36,6 +36,25 @@ class PreferencesManager(context: Context) {
         ) ?: ""
         set(value) = prefs.edit().putString(KEY_APP_WHITELIST, value).apply()
 
+    var collectionStartDate: String
+        get() = prefs.getString(KEY_COLLECTION_START_DATE, "2026-10-01") ?: "2026-10-01"
+        set(value) = prefs.edit().putString(KEY_COLLECTION_START_DATE, value.trim()).apply()
+
+    fun getCollectionStartDateEpochMs(): Long {
+        return try {
+            val parts = collectionStartDate.split("-")
+            val year = parts[0].toInt()
+            val month = parts[1].toInt() - 1 // Calendar months are 0-indexed (0=Jan, 9=Oct)
+            val day = parts[2].toInt()
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+            cal.set(year, month, day, 0, 0, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            cal.timeInMillis
+        } catch (e: Exception) {
+            1790793000000L // 2026-10-01T00:00:00+05:30 fallback
+        }
+    }
+
     fun getSenderWhitelistSet(): Set<String> {
         val userSet = senderWhitelist.split(",")
             .map { it.trim().uppercase() }
@@ -63,5 +82,6 @@ class PreferencesManager(context: Context) {
         private const val KEY_DEVICE_SECRET = "device_secret"
         private const val KEY_SENDER_WHITELIST = "sender_whitelist"
         private const val KEY_APP_WHITELIST = "app_whitelist"
+        private const val KEY_COLLECTION_START_DATE = "collection_start_date"
     }
 }

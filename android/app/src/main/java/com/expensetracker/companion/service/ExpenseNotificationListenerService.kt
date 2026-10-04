@@ -48,6 +48,11 @@ class ExpenseNotificationListenerService : NotificationListenerService() {
         }
 
         val receivedAtMs = sbn.postTime
+        val startDateMs = PreferencesManager(applicationContext).getCollectionStartDateEpochMs()
+        if (receivedAtMs < startDateMs) {
+            Log.d(TAG, "Ignoring notification received before collection start date cutoff ($startDateMs): $receivedAtMs")
+            return
+        }
         val redactedBody = CryptoUtils.redactSensitiveInfo(rawBody)
         val idempotencyKey = CryptoUtils.computeIdempotencyKey(packageName, redactedBody, receivedAtMs)
 
