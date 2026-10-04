@@ -367,6 +367,30 @@
             </div>
           </div>
 
+          <!-- Category Manager Panel -->
+          <div class="panel" style="grid-column: 1 / -1;">
+            <div class="panel-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <h2 class="panel-title">Category Catalog & Custom Categories</h2>
+                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Manage standard categories and add custom categories for transactions, budgets, and rules.</div>
+              </div>
+            </div>
+
+            <!-- Create Category Form -->
+            <form onsubmit="handleCreateCategory(event)" style="display:flex; gap:10px; flex-wrap:wrap; padding:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
+              <input type="text" id="newCategoryInput" class="input-control" placeholder="New Category Name (e.g. Pets, Donations, Subscriptions)" style="flex:1; min-width:220px;" required maxlength="64">
+              <button type="submit" class="btn btn-primary" style="height:44px; display:inline-flex; align-items:center; gap:6px;">
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4"/></svg>
+                Add Category
+              </button>
+            </form>
+
+            <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-top:16px; margin-bottom:8px;">All Available Categories</div>
+            <div id="categoryCatalogList" style="display:flex; flex-wrap:wrap; gap:8px;">
+              <div style="color:var(--text-muted);">Loading categories...</div>
+            </div>
+          </div>
+
         </div>
 
         <!-- Ambiguity Review Section -->

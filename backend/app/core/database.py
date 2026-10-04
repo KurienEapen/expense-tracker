@@ -86,6 +86,13 @@ def migrate_sqlite_schema(bind_engine: Engine):
                     PRIMARY KEY (transaction_id, tag_id)
                 )
             """))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS custom_categories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name VARCHAR(64) UNIQUE NOT NULL,
+                    created_at_utc DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """))
             conn.commit()
         except Exception:
             pass

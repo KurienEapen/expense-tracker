@@ -15,6 +15,8 @@ from app.categorizer.service import (
 
 router = APIRouter()
 
+from app.models.custom_category import CustomCategory
+
 class CategorizeRequest(BaseModel):
     category: str
 
@@ -28,15 +30,97 @@ class BatchCategorizeResponse(BaseModel):
     auto_categorized: int
     needs_review: int
 
+class CreateCategoryRequest(BaseModel):
+    name: str
+
+class CustomCategoryResponse(BaseModel):
+    id: int
+    name: str
+    created_at_utc: datetime
+
+    class Config:
+        from_attributes = True
+
 @router.get("/catalog", response_model=List[str])
-def get_category_catalog():
+def get_category_catalog(db: Session = Depends(get_db)):
     """
-    Returns list of all available standard categories.
+    Returns list of all available standard categories merged with user-defined custom categories.
     """
-    categories = list(MERCHANT_CATEGORY_CATALOG.keys())
-    if "Other" not in categories:
-        categories.append("Other")
-    return categories
+    standard_categories = list(MERCHANT_CATEGORY_CATALOG.keys())
+    custom = db.query(CustomCategory).order_by(CustomCategory.name.asc()).all()
+    custom_names = [c.name for c in custom]
+    
+    merged = []
+    for c in standard_categories:
+        if c not in merged and c != "Other":
+            merged.append(c)
+    for c in custom_names:
+        if c not in merged and c != "Other":
+            merged.append(c)
+    if "Other" not in merged:
+        merged.append("Other")
+    return merged
+
+@router.get("/custom", response_model=List[CustomCategoryResponse])
+def list_custom_categories(db: Session = Depends(get_db)):
+    """
+    Returns list of user-created custom categories.
+    """
+    return db.query(CustomCategory).order_by(CustomCategory.name.asc()).all()
+
+@router.post("", response_model=CustomCategoryResponse, status_code=status.HTTP_201_CREATED)
+def create_custom_category(
+    payload: CreateCategoryRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Adds a new user-defined custom category via the website.
+    """
+    name = payload.name.strip()
+    if not name or len(name) < 2 or len(name) > 64:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Category name must be between 2 and 64 characters"
+        )
+    
+    # Check if category already exists in standard catalog
+    for std_cat in MERCHANT_CATEGORY_CATALOG.keys():
+        if std_cat.lower() == name.lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Category '{std_cat}' already exists as a standard category"
+            )
+            
+    existing = db.query(CustomCategory).filter(CustomCategory.name.ilike(name)).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Category '{existing.name}' already exists"
+        )
+
+    cat = CustomCategory(name=name, created_at_utc=datetime.utcnow())
+    db.add(cat)
+    db.commit()
+    db.refresh(cat)
+    return cat
+
+@router.delete("/custom/{category_id}")
+def delete_custom_category(
+    category_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Deletes a user-created custom category.
+    """
+    cat = db.query(CustomCategory).filter(CustomCategory.id == category_id).first()
+    if not cat:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Custom category #{category_id} not found"
+        )
+    db.delete(cat)
+    db.commit()
+    return {"status": "success", "message": f"Category '{cat.name}' removed"}
 
 @router.get("/unreviewed", response_model=List[TransactionResponse])
 def get_unreviewed_transactions(

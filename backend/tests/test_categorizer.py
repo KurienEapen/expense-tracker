@@ -13,7 +13,7 @@ def test_catalog_matching():
     assert match_catalog_category("Zomato") == "Food & Dining"
     assert match_catalog_category("Swiggy") == "Food & Dining"
     assert match_catalog_category("Blue Tokai Coffee") == "Food & Dining"
-    assert match_catalog_category("Blinkit") == "Groceries & Essentials"
+    assert match_catalog_category("Blinkit") == "Grocery"
     assert match_catalog_category("Amazon") == "Shopping & E-Commerce"
     assert match_catalog_category("Reliance Digital") == "Shopping & E-Commerce"
     assert match_catalog_category("Indian Oil Corp") == "Fuel"
@@ -74,19 +74,19 @@ def test_learn_and_cascade_rule(db):
     db.add(t2)
     db.commit()
 
-    # User reviews and categorizes t1 as "Groceries & Essentials"
-    updated_t1 = learn_and_categorize(db, txn_id=t1.id, category="Groceries & Essentials")
-    assert updated_t1.category == "Groceries & Essentials"
+    # User reviews and categorizes t1 as "Grocery"
+    updated_t1 = learn_and_categorize(db, txn_id=t1.id, category="Grocery")
+    assert updated_t1.category == "Grocery"
     assert updated_t1.needs_review is False
 
     # Verify merchant rule was learned
     rule = db.query(MerchantRule).filter(MerchantRule.pattern == "kerala store").first()
     assert rule is not None
-    assert rule.category == "Groceries & Essentials"
+    assert rule.category == "Grocery"
 
     # Verify t2 was automatically cascaded and marked reviewed
     db.refresh(t2)
-    assert t2.category == "Groceries & Essentials"
+    assert t2.category == "Grocery"
     assert t2.needs_review is False
     assert t2.review_source == "learned_cascade"
 
@@ -133,3 +133,28 @@ def test_unreviewed_and_categorize_api(client):
     # 3. Verify it is no longer in unreviewed list
     unreviewed_after = client.get("/api/v1/categories/unreviewed").json()
     assert not any(item["id"] == txn_id for item in unreviewed_after)
+
+def test_custom_category_management(client):
+    # 1. Verify standard categories include Grocery
+    cat_res = client.get("/api/v1/categories/catalog")
+    assert cat_res.status_code == 200
+    catalog = cat_res.json()
+    assert "Grocery" in catalog
+
+    # 2. Create custom category
+    create_res = client.post("/api/v1/categories", json={"name": "Pet Care"})
+    assert create_res.status_code == 201
+    custom_id = create_res.json()["id"]
+    assert create_res.json()["name"] == "Pet Care"
+
+    # 3. Catalog now contains Pet Care
+    catalog_updated = client.get("/api/v1/categories/catalog").json()
+    assert "Pet Care" in catalog_updated
+
+    # 4. Delete custom category
+    del_res = client.delete(f"/api/v1/categories/custom/{custom_id}")
+    assert del_res.status_code == 200
+
+    # 5. Catalog no longer contains Pet Care
+    catalog_final = client.get("/api/v1/categories/catalog").json()
+    assert "Pet Care" not in catalog_final

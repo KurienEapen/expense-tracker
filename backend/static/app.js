@@ -559,11 +559,12 @@ async function loadUnreviewedQueue() {
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:4px;">
             <div style="display:flex; flex-wrap:wrap; gap:6px;">
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Food & Dining')">Dining</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Groceries & Essentials')">Groceries</button>
+              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Grocery')">Grocery</button>
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Shopping & E-Commerce')">Shopping</button>
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Travel & Commute')">Travel</button>
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Fuel')">Fuel</button>
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Loans')">Loans</button>
+              <button class="chip" onclick="promptCustomCategoryForTxn(${t.id})" style="border-style:dashed; color:var(--text-secondary);" title="Assign Custom or Another Category">+ More</button>
             </div>
             
             <div style="display:flex; align-items:center; gap:4px; margin-left:auto;">
@@ -636,28 +637,128 @@ async function dismissTxnDirect(txnId) {
   }
 }
 
+let customCategoriesCache = [];
+
 async function loadCategoryCatalog() {
   try {
-    const res = await fetch('/api/v1/categories/catalog');
-    if (!res.ok) return;
-    const list = await res.json();
-    
+    const [catRes, customRes] = await Promise.all([
+      fetch('/api/v1/categories/catalog'),
+      fetch('/api/v1/categories/custom')
+    ]);
+
+    if (!catRes.ok) return;
+    const list = await catRes.json();
+    const customList = customRes.ok ? await customRes.json() : [];
+    customCategoriesCache = customList;
+    const customMap = new Map(customList.map(c => [c.name.toLowerCase(), c]));
+
     const filterSelect = document.getElementById('categoryFilter');
     if (filterSelect) {
+      const curVal = filterSelect.value;
       filterSelect.innerHTML = `<option value="">All Categories</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      if (curVal && list.includes(curVal)) filterSelect.value = curVal;
     }
 
     const budgetSelect = document.getElementById('budgetCategorySelect');
     if (budgetSelect) {
+      const curVal = budgetSelect.value;
       budgetSelect.innerHTML = `<option value="">Select Category</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      if (curVal && list.includes(curVal)) budgetSelect.value = curVal;
     }
 
     const ruleSelect = document.getElementById('ruleCategorySelect');
     if (ruleSelect) {
+      const curVal = ruleSelect.value;
       ruleSelect.innerHTML = `<option value="">Map To Category</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      if (curVal && list.includes(curVal)) ruleSelect.value = curVal;
+    }
+
+    // Render Category Manager list in sectionBudgets
+    const catalogListEl = document.getElementById('categoryCatalogList');
+    if (catalogListEl) {
+      catalogListEl.innerHTML = list.map(c => {
+        const isCustom = customMap.has(c.toLowerCase());
+        const customObj = isCustom ? customMap.get(c.toLowerCase()) : null;
+        const badge = isCustom
+          ? `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:rgba(99, 102, 241, 0.15); color:var(--accent-primary); padding:1px 6px; border-radius:4px; margin-left:4px;">Custom</span>
+             <button onclick="promptDeleteCustomCategory(${customObj.id}, '${escapeHtml(c)}')" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:12px; font-weight:700; padding:0 2px; margin-left:4px; display:inline-flex; align-items:center;" title="Delete Custom Category">✕</button>`
+          : `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:rgba(255, 255, 255, 0.05); color:var(--text-muted); padding:1px 6px; border-radius:4px; margin-left:4px;">Standard</span>`;
+        return `
+          <div class="chip" style="min-height:30px; padding:4px 10px; font-size:12px; display:inline-flex; align-items:center; gap:4px; background:var(--bg-surface); border:1px solid var(--border-subtle);">
+            <span>${escapeHtml(c)}</span>
+            ${badge}
+          </div>
+        `;
+      }).join('');
     }
   } catch (err) {
-    // Silently ignore catalog load error
+    console.error('Failed to load category catalog:', err);
+  }
+}
+
+async function handleCreateCategory(e) {
+  e.preventDefault();
+  const input = document.getElementById('newCategoryInput');
+  const name = input ? input.value.trim() : '';
+  if (!name) return;
+
+  try {
+    const res = await fetch('/api/v1/categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (res.ok) {
+      if (input) input.value = '';
+      await loadCategoryCatalog();
+    } else {
+      const err = await res.json();
+      alert(err.detail || 'Failed to create category');
+    }
+  } catch (err) {
+    console.error('Failed creating category:', err);
+  }
+}
+
+function promptDeleteCustomCategory(id, name) {
+  const modal = document.getElementById('confirmDialog');
+  const titleEl = document.getElementById('confirmDialogTitle');
+  const bodyEl = document.getElementById('confirmDialogBody');
+  const proceedBtn = document.getElementById('confirmDialogProceedBtn');
+
+  if (!modal || !proceedBtn) {
+    if (confirm(`Remove custom category "${name}"?`)) {
+      executeDeleteCustomCategory(id);
+    }
+    return;
+  }
+
+  if (titleEl) titleEl.textContent = 'Remove Category';
+  if (bodyEl) {
+    bodyEl.innerHTML = `Are you sure you want to remove custom category <strong style="color:var(--text-primary); font-weight:600;">"${escapeHtml(name)}"</strong>?`;
+  }
+  proceedBtn.disabled = false;
+  proceedBtn.textContent = 'Remove Category';
+  proceedBtn.onclick = () => executeDeleteCustomCategory(id);
+  modal.style.display = 'flex';
+}
+
+async function executeDeleteCustomCategory(id) {
+  try {
+    const res = await fetch(`/api/v1/categories/custom/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      closeConfirmDialog();
+      await loadCategoryCatalog();
+    }
+  } catch (err) {
+    console.error('Failed to delete category:', err);
+  }
+}
+
+async function promptCustomCategoryForTxn(txnId) {
+  const customName = prompt('Enter or choose category name for this transaction:');
+  if (customName && customName.trim()) {
+    categorizeUnreviewed(txnId, customName.trim());
   }
 }
 

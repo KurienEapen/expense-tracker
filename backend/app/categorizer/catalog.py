@@ -11,7 +11,7 @@ MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
         "plate story", "erracci", "thomsun", "namemade", "d lite", "grill",
         "rice", "palace", "culinar", "iceburg", "sweet", "shawarma", "al taza"
     ],
-    "Groceries & Essentials": [
+    "Grocery": [
         "blinkit", "zepto", "instamart", "bigbasket", "dunzo", "bb daily",
         "nature's basket", "supermarket", "hypermarket", "mart", "grocery",
         "kirana", "provision", "spencer", "more retail", "dmart", "reliance fresh"
@@ -75,9 +75,9 @@ CATEGORY_ALIASES: Dict[str, str] = {
     "dining": "Food & Dining",
     "food": "Food & Dining",
     "food & dining": "Food & Dining",
-    "groceries": "Groceries & Essentials",
-    "grocery": "Groceries & Essentials",
-    "groceries & essentials": "Groceries & Essentials",
+    "groceries": "Grocery",
+    "grocery": "Grocery",
+    "groceries & essentials": "Grocery",
     "shopping": "Shopping & E-Commerce",
     "shopping & e-commerce": "Shopping & E-Commerce",
     "travel": "Travel & Commute",

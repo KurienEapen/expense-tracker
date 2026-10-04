@@ -56,6 +56,7 @@
 | **D21** | **Data Cutoff (Oct 2026)** | **Configurable Ingestion Floor & Historical Purge** | All pre-October 2026 historical test/seed data (470 transactions, 543 raw messages) purged. Ingestion pipeline enforces `DATA_COLLECTION_START_DATE = 2026-10-01T00:00:00` rejecting prior payloads. Companion app provides configurable `collection_start_date` setting with native DatePicker, flooring backfill, SMS receiver, and notification listener to that date. | **Locked & Implemented** |
 | **D22** | **Loans Category** | **First-Class Category & Heuristics** | Added `Loans` category to catalog with keywords for Indian NBFCs and bank loan debits (home loan, car loan, EMI, repayment, Bajaj Finance, HDBFS, Tata Capital, etc.). Excluded from automatic split-bill prompts, exposed in web/mobile review dialogs, filters, and budgets. | **Locked & Implemented** |
 | **D23** | **Proactive Companion Action Notifications** | **Push Alerts with 1-Tap Split & Non-Expense Dismissal** | On-device notifications enabled via Android 13+ `POST_NOTIFICATIONS`. Ingestion flags `is_split_candidate` on all expenses >= ₹500 or in dining/travel/groceries. Outbox sync immediately posts an actionable notification with 1-tap `½ Split` (setting 50% reimbursable share), `❌ Not Expense` (dismissing & training ignore rules), or `Review` directly from the notification shade. | **Locked & Implemented** |
+| **D24** | **Custom Category Provision & Standard Grocery** | **Dynamic Category Manager & Unified Taxonomy** | Standardized `Grocery` category in catalog. Built `CustomCategory` model, migration, and API (`GET /catalog`, `GET /custom`, `POST /`, `DELETE /custom/{id}`). Added Category Manager to Budgets & Rules web dashboard with 1-tap creation and deletion, plus `+ More` custom category prompt in Review Queue. | **Locked & Implemented** |
 
 ---
 
@@ -64,8 +65,8 @@
 ### 4.1 Backend Engine (`backend/`)
 - **Framework:** FastAPI with Uvicorn worker.
 - **Database:** SQLite at `backend/expense_tracker.db` with WAL mode and foreign key constraints enabled.
-- **Auto-Migrations:** [migrate_sqlite_schema()](backend/app/core/database.py#L35-L95) dynamically checks table definitions on startup and applies schema patches (e.g. `tag_id`, `is_split`, `location_name`, `tags` junction tables) without requiring complex Alembic scripts.
-- **Tests:** 32 comprehensive tests across 11 modules in `backend/tests/` (100% passing).
+- **Auto-Migrations:** [migrate_sqlite_schema()](backend/app/core/database.py#L35-L95) dynamically checks table definitions on startup and applies schema patches (e.g. `tag_id`, `is_split`, `location_name`, `tags` junction tables, `custom_categories`) without requiring complex Alembic scripts.
+- **Tests:** 33 comprehensive tests across 11 modules in `backend/tests/` (100% passing).
 
 #### Key Models (`backend/app/models/`):
 1. **Device:** Registered client hardware (`device_id`, `hmac_secret`, `device_name`, `last_seen_at`).
@@ -76,6 +77,7 @@
 6. **IgnoreRule:** Rules to discard non-transactional SMS (OTPs, promotional spam, balance inquiries).
 7. **Tag & TagExclusion:** Multi-category tags with date windows (`start_date`, `end_date`, `auto_tag_active`), and junction exclusion table.
 8. **CategoryBudget:** Monthly budget limits and burn tracking by category.
+9. **CustomCategory:** User-created categories stored in SQLite and merged into the active catalog.
 
 ### 4.2 Parser Subsystem (`backend/app/parser/`)
 - **Normalizer:** Strips TRAI/DLT carrier headers (e.g., `AD-HDFCBK-A` -> `HDFCBK`) and standardizes currency expressions (`Rs.`, `INR`, `₹`).
@@ -91,7 +93,8 @@
 
 ### 4.3 Auto-Categorizer & Rules Engine (`backend/app/categorizer/`)
 - **Default Catalog:** Curated Indian expense categories:
-  - `Food & Dining`, `Groceries & Essentials`, `Shopping & E-Commerce`, `Travel & Commute`, `Fuel`, `Bills & Utilities`, `Entertainment & Subscriptions`, `Health & Medical`, `Loans`, `Transfers`, `Rewards & Cashback`.
+  - `Food & Dining`, `Grocery`, `Shopping & E-Commerce`, `Travel & Commute`, `Fuel`, `Bills & Utilities`, `Entertainment & Subscriptions`, `Health & Medical`, `Loans`, `Transfers`, `Rewards & Cashback`.
+- **Dynamic Custom Categories:** Users can add new categories on the website; they are persisted in `custom_categories` and dynamically populated in all dropdowns, filters, review queues, and budgets.
 - **Merchant Rule Precedence:** If a transaction merchant matches an existing `MerchantRule`, that category takes priority over generic keyword heuristics.
 - **Ignore Engine:** Regex patterns evaluate sender and body. When matched, raw messages are marked as `ignored` and omitted from the transaction ledger.
 

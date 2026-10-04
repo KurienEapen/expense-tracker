@@ -49,8 +49,8 @@ class RawMessagesBottomSheetFragment : BottomSheetDialogFragment() {
 
     private val categories = arrayOf(
         "Food & Dining",
+        "Grocery",
         "Shopping & E-Commerce",
-        "Groceries & Essentials",
         "Travel & Commute",
         "Fuel",
         "Bills & Utilities",

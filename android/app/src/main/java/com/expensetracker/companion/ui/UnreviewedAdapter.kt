@@ -53,7 +53,7 @@ class UnreviewedAdapter(
             onCategorize(item, "Food & Dining", holder.adapterPosition)
         }
         binding.chipGroceries.setOnClickListener {
-            onCategorize(item, "Groceries & Essentials", holder.adapterPosition)
+            onCategorize(item, "Grocery", holder.adapterPosition)
         }
         binding.chipShopping.setOnClickListener {
             onCategorize(item, "Shopping & E-Commerce", holder.adapterPosition)
