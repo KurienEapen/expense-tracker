@@ -19,12 +19,11 @@ object CryptoUtils {
     }
 
     /**
-     * Calculates sha256(sender.trim().lowercase() + "|" + body.trim().lowercase() + "|" + time_bucket)
-     * where time_bucket is in 5-minute intervals, matching backend canonical deduplication.
+     * Calculates sha256(sender.trim().lowercase() + "|" + body.trim().lowercase() + "|" + received_at_ms),
+     * matching the backend. It identifies one exact capture: the server merges near-duplicates.
      */
     fun computeIdempotencyKey(sender: String, body: String, receivedAtMs: Long): String {
-        val timeBucket = if (receivedAtMs > 0) receivedAtMs / 300000L else 0L
-        val input = "${sender.trim().lowercase()}|${body.trim().lowercase()}|$timeBucket".toByteArray(Charsets.UTF_8)
+        val input = "${sender.trim().lowercase()}|${body.trim().lowercase()}|$receivedAtMs".toByteArray(Charsets.UTF_8)
         val md = MessageDigest.getInstance("SHA-256")
         val digest = md.digest(input)
         return digest.joinToString("") { "%02x".format(it) }

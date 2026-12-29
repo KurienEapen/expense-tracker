@@ -19,6 +19,8 @@ class RawMessage(Base):
     device_id = Column(String(64), nullable=False, index=True)
     app_version = Column(String(32), nullable=True)
     ingested_at_utc = Column(DateTime, default=datetime.utcnow, nullable=False)
+    # Set when this message reports a transaction already created from another message
+    merged_into_txn_id = Column(Integer, nullable=True, index=True)
 
 class Heartbeat(Base):
     __tablename__ = "heartbeats"

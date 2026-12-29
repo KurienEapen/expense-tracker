@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.models.raw_message import RawMessage
 from app.models.transaction import Transaction
+from app.parser.dedup import find_matching_transaction
 from app.parser.engine import parse_message
 from app.categorizer.service import apply_categorization_to_transaction
 
@@ -24,6 +25,15 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
     if not parsed:
         return None
 
+    # Check for existing transaction linked to this raw_message_id
+    txn = db.query(Transaction).filter(Transaction.raw_message_id == raw.id).first()
+
+    # Already recorded as a second report of another transaction
+    if not txn and raw.merged_into_txn_id:
+        merged = db.query(Transaction).filter(Transaction.id == raw.merged_into_txn_id).first()
+        if merged:
+            return merged
+
     # Parse location from raw_message if available
     loc_lat, loc_lng, loc_name, loc_addr = None, None, None, None
     if raw.location_json:
@@ -38,30 +48,22 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
         except Exception as e:
             logger.warning(f"Location parsing failed for RawMessage #{raw.id}: {e}")
 
-    # Check for existing transaction linked to this raw_message_id
-    txn = db.query(Transaction).filter(Transaction.raw_message_id == raw.id).first()
-
-    # Check for near-duplicate transaction created from another raw_message
     if not txn:
-        # Check by amount and proximity in time (within 10 minutes)
-        candidates = db.query(Transaction).filter(
-            Transaction.amount_paise == parsed.amount_paise
-        ).all()
-        for cand in candidates:
-            if cand.transacted_at_utc and parsed.transacted_at_utc:
-                diff_sec = abs((cand.transacted_at_utc - parsed.transacted_at_utc).total_seconds())
-                if diff_sec <= 600:
-                    cand_issuer = (cand.issuer or "").upper()
-                    parsed_issuer = (parsed.issuer or "").upper()
-                    issuer_match = (cand_issuer == parsed_issuer) or (cand_issuer in parsed_issuer) or (parsed_issuer in cand_issuer)
-                    cand_merchant = (cand.merchant_clean or cand.merchant_raw or "").upper()
-                    parsed_merchant = (parsed.merchant_clean or parsed.merchant_raw or "").upper()
-                    merchant_match = (not cand_merchant and not parsed_merchant) or (cand_merchant == parsed_merchant) or (bool(cand_merchant and parsed_merchant) and (cand_merchant in parsed_merchant or parsed_merchant in cand_merchant))
-                    card_match = (cand.card_last4 and cand.card_last4 == parsed.card_last4) or (not cand.card_last4 and not parsed.card_last4)
-                    
-                    if (issuer_match and (merchant_match or card_match)) or (card_match and merchant_match):
-                        logger.info(f"RawMessage #{raw.id} matches existing Transaction #{cand.id} ({diff_sec:.1f}s apart), skipping duplicate insertion")
-                        return cand
+        match = find_matching_transaction(db, raw, parsed)
+        if match:
+            logger.info(f"RawMessage #{raw.id} is a second report of Transaction #{match.id}, merging")
+            raw.merged_into_txn_id = match.id
+            # Keep whatever the second report knows that the first did not
+            if not match.merchant_clean:
+                match.merchant_raw, match.merchant_clean = parsed.merchant_raw, parsed.merchant_clean
+            if not match.card_last4:
+                match.card_last4 = parsed.card_last4
+            if match.location_lat is None and loc_lat and loc_lng:
+                match.location_lat, match.location_lng = loc_lat, loc_lng
+                match.location_name, match.location_address = loc_name, loc_addr
+            db.commit()
+            db.refresh(match)
+            return match
 
     if txn:
 

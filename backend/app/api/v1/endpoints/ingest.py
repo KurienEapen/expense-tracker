@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from app.schemas.ingest import IngestPayload, IngestResponse
 from app.core.security import compute_idempotency_key
 from app.core.config import settings
+from app.parser.dedup import find_recapture
 from app.parser.reparse import reparse_raw_message
 
 router = APIRouter()
@@ -31,44 +32,22 @@ def ingest_message(
             message=f"Message timestamp {received_utc.isoformat()} is prior to data collection cutoff ({settings.DATA_COLLECTION_START_DATE})"
         )
 
-    # 1. Calculate canonical idempotency key
-    canonical_key = compute_idempotency_key(
-        sender=payload.sender,
-        body=payload.body,
-        received_at_ms=payload.received_at_ms
-    )
-    
-    # 2. Check for duplicate idempotency key (both canonical and client-supplied)
-    query_keys = [canonical_key]
-    if payload.idempotency_key and payload.idempotency_key != canonical_key:
-        query_keys.append(payload.idempotency_key)
-
-    existing = db.query(RawMessage).filter(RawMessage.idempotency_key.in_(query_keys)).first()
+    # 1. Is this a second copy of a message already stored? The client's idempotency_key
+    # is not trusted for this: installed app builds bucket it into 5-minute windows,
+    # which makes two identical purchases close together look like one.
+    existing = find_recapture(db, payload.sender, payload.body, payload.received_at_ms)
     if existing:
         return IngestResponse(
             status="duplicate",
             raw_id=existing.id,
-            message="Message with this idempotency key was already stored"
+            message="This message was already stored"
         )
 
-    # 2b. Secondary content-based deduplication:
-    # If the exact same message body was already stored from this sender (handling telephony jitter or backfill re-sync)
-    cleaned_body = payload.body.strip()
-    norm_sender = payload.sender.strip().upper()
-    existing_content = db.query(RawMessage).filter(
-        RawMessage.body == cleaned_body
-    ).first()
-    if existing_content:
-        ex_sender = (existing_content.sender or "").strip().upper()
-        if ex_sender == norm_sender or norm_sender in ex_sender or ex_sender in norm_sender:
-            return IngestResponse(
-                status="duplicate",
-                raw_id=existing_content.id,
-                message="Identical message content already ingested from this sender"
-            )
-
-    # Use canonical key as persistent key to maintain uniqueness across backfill and real-time
-    idempotency_key = canonical_key
+    idempotency_key = compute_idempotency_key(
+        sender=payload.sender,
+        body=payload.body,
+        received_at_ms=payload.received_at_ms
+    )
     
     # 3. Serialize location if provided
     location_json = json.dumps(payload.location.model_dump()) if payload.location else None
@@ -96,6 +75,14 @@ def ingest_message(
 
     # 5. Automatically parse message into Transaction record
     txn = reparse_raw_message(db, raw_message)
+
+    # A second report of a known transaction: stay silent so the phone does not prompt twice
+    if txn and txn.raw_message_id != raw_message.id:
+        return IngestResponse(
+            status="duplicate",
+            raw_id=raw_message.id,
+            message=f"Stored, and merged into existing transaction #{txn.id}"
+        )
 
     # Calculate whether this expense is an eligible candidate for group split
     is_split_candidate = False
@@ -201,6 +188,9 @@ def convert_raw_to_transaction(
         txn.needs_review = False
         txn.review_source = "user_converted"
 
+    # Converting by hand says this was a payment of its own, so drop any merge link
+    raw.merged_into_txn_id = None
+
     pattern = merchant_clean.lower()
     existing_rule = db.query(MerchantRule).filter(MerchantRule.pattern == pattern).first()
     if not existing_rule:
@@ -261,7 +251,7 @@ def list_raw_messages(
 
     results = []
     for r in raw_list:
-        txn_id = txn_map.get(r.id)
+        txn_id = txn_map.get(r.id) or r.merged_into_txn_id
         is_parsed = (txn_id is not None)
         if unparsed_only and is_parsed:
             continue

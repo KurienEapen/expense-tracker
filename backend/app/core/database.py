@@ -56,6 +56,12 @@ def migrate_sqlite_schema(bind_engine: Engine):
                     conn.execute(text("ALTER TABLE transactions ADD COLUMN location_address VARCHAR(512)"))
                 conn.commit()
 
+            raw_columns = [row[1] for row in conn.execute(text("PRAGMA table_info(raw_messages)")).fetchall()]
+            if raw_columns and "merged_into_txn_id" not in raw_columns:
+                conn.execute(text("ALTER TABLE raw_messages ADD COLUMN merged_into_txn_id INTEGER"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_raw_messages_merged_into_txn_id ON raw_messages (merged_into_txn_id)"))
+                conn.commit()
+
             conn.execute(text("""
                 CREATE TABLE IF NOT EXISTS tags (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1,6 +1,6 @@
 import argparse
 import sys
-from app.core.database import SessionLocal, Base, engine
+from app.core.database import SessionLocal, Base, engine, migrate_sqlite_schema
 from app.parser.engine import parse_message
 from app.parser.normalizer import normalize_sender
 from app.parser.registry import get_registry
@@ -72,6 +72,7 @@ def run_tests():
 
 def sync_templates():
     Base.metadata.create_all(bind=engine)
+    migrate_sqlite_schema(engine)
     db = SessionLocal()
     try:
         registry = get_registry()
@@ -82,6 +83,7 @@ def sync_templates():
 
 def run_reparse():
     Base.metadata.create_all(bind=engine)
+    migrate_sqlite_schema(engine)
     db = SessionLocal()
     try:
         stats = reparse_all(db)
