@@ -414,17 +414,18 @@ function renderCategoryBreakdown(items) {
     return;
   }
 
-  container.innerHTML = items.slice(0, 6).map(cat => {
+  container.innerHTML = items.map(cat => {
     const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(cat.amount_inr);
     return `
-      <div class="category-spend-row${cat.category === 'Uncategorized' ? ' uncategorized' : ''}">
-        <div class="category-header">
+      <button type="button" class="category-spend-row${cat.category === 'Uncategorized' ? ' uncategorized' : ''}" onclick="openTransactions({ category: ${jsArg(cat.category)} })" title="View ${escapeHtml(cat.category)} transactions">
+        <span class="category-header">
           <span class="category-name" title="${escapeHtml(cat.category)}">${escapeHtml(cat.category)}</span>
           <span class="category-pct">${cat.percentage}%</span>
           <span class="category-amount">${formatted}</span>
-        </div>
-        <div class="progress-track thin"><div class="progress-fill" style="width: ${cat.percentage}%;"></div></div>
-      </div>
+          <span class="category-go" aria-hidden="true">›</span>
+        </span>
+        <span class="progress-track thin"><span class="progress-fill" style="width: ${cat.percentage}%;"></span></span>
+      </button>
     `;
   }).join('');
 }
@@ -449,16 +450,25 @@ function renderIssuerBreakdown(items) {
   }).join('');
 }
 
-function filterByIssuer(issuerName) {
-  const issuerSelect = document.getElementById('issuerFilter');
-  if (issuerSelect) {
-    issuerSelect.value = issuerName;
-  }
+// From an overview figure to the entries behind it: same period, only that filter
+function openTransactions({ category = '', issuer = '' }) {
+  const select = document.getElementById('categoryFilter');
+  if (category && ![...select.options].some(o => o.value === category)) select.add(new Option(category, category));
+  select.value = category;
+  document.getElementById('issuerFilter').value = issuer;
+  document.getElementById('tagFilter').value = '';
+  document.getElementById('searchInput').value = '';
   const [from, to] = periodRange();
   const choice = document.getElementById('periodSelect').value;
   const range = { this: 'month', last: 'lastmonth', all: 'all' }[choice] || 'custom';
   txDates = range === 'custom' ? { range, from, to } : { range, from: '', to: '' };
+  // A history entry, so Back returns to the overview
+  history.pushState(null, '', '#transactions');
   showSection('transactions');
+}
+
+function filterByIssuer(issuer) {
+  openTransactions({ issuer });
 }
 
 async function loadRecentTransactions() {
@@ -987,8 +997,8 @@ async function loadCategoryCatalog() {
     const filterSelect = document.getElementById('categoryFilter');
     if (filterSelect) {
       const curVal = filterSelect.value;
-      filterSelect.innerHTML = `<option value="">All categories</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-      if (curVal && list.includes(curVal)) filterSelect.value = curVal;
+      filterSelect.innerHTML = `<option value="">All categories</option><option value="Uncategorized">Uncategorized</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      if (curVal) filterSelect.value = curVal;
     }
 
     const budgetSelect = document.getElementById('budgetCategorySelect');

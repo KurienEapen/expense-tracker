@@ -166,11 +166,14 @@ a.summary-row .summary-row-value strong { margin-right: 10px; }
 .progress-fill.over { background: var(--accent-danger); }
 
 /* Categories and simple lists */
-.category-spend-row { display: flex; flex-direction: column; gap: 6px; }
+.category-spend-row { display: flex; flex-direction: column; gap: 6px; width: 100%; min-height: 44px; justify-content: center; background: none; border: none; border-radius: var(--radius-sm); padding: 4px 6px;  text-align: left; cursor: pointer; }
+.category-spend-row:hover { background: var(--bg-surface-hover); }
+.category-go { color: var(--text-muted); }
 .category-header { display: flex; align-items: baseline; gap: 12px; }
 .category-name { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .category-pct { color: var(--text-muted); font-size: 12px; }
 .category-amount { min-width: 96px; text-align: right; }
+.category-spend-row .progress-track, .category-spend-row .progress-fill { display: block; }
 .category-spend-row.uncategorized .progress-fill { background: var(--border-strong); }
 
 .list-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; }
