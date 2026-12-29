@@ -29,8 +29,8 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
     # Check for existing transaction linked to this raw_message_id
     txn = db.query(Transaction).filter(Transaction.raw_message_id == raw.id).first()
 
-    # The user said this one is not an expense; reading it again must not bring it back
-    if txn and txn.review_source == "user_dismissed":
+    # The user removed this one or typed its details in; re-reading must not undo that
+    if txn and txn.review_source in ("user_dismissed", "user_converted"):
         return txn
 
     # Already recorded as a second report of another transaction

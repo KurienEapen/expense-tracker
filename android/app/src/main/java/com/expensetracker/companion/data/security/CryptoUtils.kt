@@ -50,6 +50,12 @@ object CryptoUtils {
         val otpRegex = Regex("""(?i)\b(otp|one time password)\s*(?:is|:)?\s*\d{4,8}\b""")
         redacted = otpRegex.replace(redacted, "$1: [REDACTED]")
 
+        // Codes written before the word ("123456 is the OTP") or after a long lead-in
+        redacted = Regex("""(?i)\b\d{4,8}(?=\s+is\s+(?:the|your)\s+(?:otp|one time password)\b)""")
+            .replace(redacted, "[REDACTED]")
+        redacted = Regex("""(?i)(\b(?:otp|one time password)\b.{0,100}?\bis\s+)\d{4,8}\b(?!\.\d)""")
+            .replace(redacted, "$1[REDACTED]")
+
         return redacted
     }
 }

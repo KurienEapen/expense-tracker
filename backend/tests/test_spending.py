@@ -7,6 +7,7 @@ import pytest
 from app.categorizer import money_movement
 from app.categorizer.catalog import match_catalog_category
 from app.models.raw_message import RawMessage
+from app.models.transaction import Transaction
 from app.parser.engine import parse_message
 from app.parser.reparse import reparse_raw_message
 
@@ -77,3 +78,51 @@ def test_summary_leaves_out_movement_and_respects_the_ist_period(client, db):
     assert [(m["category"], m["amount_inr"]) for m in december["movements"]] == [("Card Bill Payment", 700.0)]
     november = client.get("/api/v1/transactions/summary?from=2026-11-01&to=2026-11-30").json()
     assert november["total_transactions_count"] == 0
+
+@pytest.mark.parametrize("body", [
+    "Rs.250.00 debited from A/c XX111 at SAMPLE SHOP. Never share your OTP. OTP for any request is private.",
+    "Rs.250.00 spent on card XX1111 at SAMPLE SHOP. Your total amount due is Rs 900.",
+    "Rs.250.00 debited from A/c XX111. SMS alerts upto Rs 500 will stop from 7 Jan.",
+])
+def test_a_footer_does_not_hide_a_real_payment(body):
+    assert parse_message("HDFCBK", body, NOW).amount_paise == 25000
+
+def test_amount_alone_never_pairs_a_payment_that_names_someone(db, own):
+    ingest(db, "Your A/c No xxxx9999 has been credited by Rs. 1,500.00 on 10-DEC-2026 NEFT SAMPLE OWNER.", sender="VA-MAHABK-S")
+    paid = ingest(db, "ICICI Bank Acct XX111 debited for Rs 1500.00 on 10-Dec-26; LANDLORD credited. UPI:600000000021.")
+    assert paid.category != "Self Transfer"
+
+def test_rereading_keeps_what_the_user_typed(db):
+    t = ingest(db, "ICICI Bank Acct XX111 debited for Rs 75.00 on 10-Dec-26; SOMEONE credited. UPI:600000000022.")
+    t.merchant_clean, t.review_source = "Typed Name", "user_converted"
+    db.commit()
+    assert reparse_raw_message(db, t.raw_message).merchant_clean == "Typed Name"
+
+def test_budget_counts_only_this_month_and_own_share(client, db):
+    now = datetime.utcnow()
+    for when, share in [(now, 4000), (datetime(2020, 1, 15), None)]:
+        db.add(Transaction(source="sms", issuer="X", card_type="account", transaction_type="debit",
+                           amount_paise=10000, category="Grocery", transacted_at_utc=when, status="settled",
+                           is_split=share is not None, my_share_paise=share))
+    db.commit()
+    client.post("/api/v1/budgets", json={"category": "Grocery", "budget_limit_inr": 500})
+    budget = [b for b in client.get("/api/v1/budgets").json() if b["category"] == "Grocery"][0]
+    assert budget["spent_inr"] == 40.0
+
+def test_statement_upload_reads_only_the_uploaded_lines(client, db):
+    old = ingest(db, "ICICI Bank Acct XX111 debited for Rs 75.00 on 10-Dec-26; SOMEONE credited. UPI:600000000023.")
+    old.merchant_clean = "Edited"
+    db.commit()
+    res = client.post("/api/v1/parser/upload-statement", files={"file": ("a.csv", b"05/11/2026,SAMPLE,450.00\n")}).json()
+    db.refresh(old)
+    assert res["ingested_count"] == 0 and old.merchant_clean == "Edited"
+
+def test_other_websites_get_no_cors_permission(client):
+    res = client.get("/api/v1/transactions", headers={"Origin": "http://elsewhere.example"})
+    assert "access-control-allow-origin" not in res.headers
+
+def test_csv_export_defuses_formulas(client, db):
+    db.add(Transaction(source="sms", issuer="X", card_type="account", transaction_type="debit", amount_paise=100,
+                       merchant_clean="=1+1", transacted_at_utc=NOW, status="settled"))
+    db.commit()
+    assert "'=1+1" in client.get("/api/v1/transactions/export/csv").text

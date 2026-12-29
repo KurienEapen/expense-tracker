@@ -5,6 +5,7 @@ from sqlalchemy import func
 
 from app.models.tag import Tag, TagExclusion, transaction_tags
 from app.models.transaction import Transaction
+from app.services.spend import IST
 
 def normalize_date_range(start_date: Optional[datetime], end_date: Optional[datetime]):
     """
@@ -29,8 +30,8 @@ def auto_tag_transaction(db: Session, txn: Transaction) -> List[Tag]:
         Tag.auto_tag_active == True,
         Tag.start_date != None,
         Tag.end_date != None,
-        Tag.start_date <= txn.transacted_at_utc,
-        Tag.end_date >= txn.transacted_at_utc
+        Tag.start_date <= txn.transacted_at_utc + IST,
+        Tag.end_date >= txn.transacted_at_utc + IST
     ).all()
 
     if not matching_tags:
@@ -63,8 +64,8 @@ def apply_tag_to_date_range(db: Session, tag: Tag) -> int:
 
     txns = db.query(Transaction).filter(
         Transaction.status != "ignored",
-        Transaction.transacted_at_utc >= tag.start_date,
-        Transaction.transacted_at_utc <= tag.end_date
+        Transaction.transacted_at_utc >= tag.start_date - IST,
+        Transaction.transacted_at_utc <= tag.end_date - IST
     ).all()
 
     if not txns:
@@ -236,7 +237,7 @@ def get_tag_summary(db: Session, tag: Tag) -> Dict[str, Any]:
             "count": cat_counts[cat]
         })
 
-    now = datetime.utcnow()
+    now = datetime.utcnow() + IST
     is_active_trip = bool(
         tag.start_date and tag.end_date and
         tag.start_date <= now <= tag.end_date and
@@ -264,7 +265,7 @@ def get_active_trip(db: Session) -> Optional[Tag]:
     Returns the currently active trip tag (where now is between start_date and end_date).
     If multiple, returns the most recently updated one.
     """
-    now = datetime.utcnow()
+    now = datetime.utcnow() + IST
     return db.query(Tag).filter(
         Tag.auto_tag_active == True,
         Tag.start_date != None,

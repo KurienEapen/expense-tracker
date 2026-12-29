@@ -43,7 +43,7 @@ class ExpenseNotificationListenerService : NotificationListenerService() {
 
         // Only capture notifications containing monetary or transactional keywords
         if (!financialKeywordsRegex.containsMatchIn(rawBody)) {
-            Log.d(TAG, "Ignoring non-financial notification from $packageName: $rawBody")
+            Log.d(TAG, "Ignoring non-financial notification from $packageName")
             return
         }
 

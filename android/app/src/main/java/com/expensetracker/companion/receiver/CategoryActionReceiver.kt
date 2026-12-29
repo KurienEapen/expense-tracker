@@ -10,6 +10,8 @@ import com.google.gson.JsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import android.widget.Toast
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -37,7 +39,10 @@ class CategoryActionReceiver : BroadcastReceiver() {
         val prefs = PreferencesManager(context)
         val serverUrl = prefs.serverUrl.trim().trimEnd('/')
 
+        // Without goAsync the process may be killed before the request is sent
+        val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
+            var saved = false
             try {
                 when (actionType) {
                     ACTION_SPLIT_HALF -> {
@@ -54,6 +59,7 @@ class CategoryActionReceiver : BroadcastReceiver() {
                             .build()
                         httpClient.newCall(request).execute().use { response ->
                             if (response.isSuccessful) {
+                                saved = true
                                 Log.i(TAG, "Successfully split txn #$txnId (1/2, my share ₹$myShare)")
                             } else {
                                 Log.w(TAG, "Failed to split txn #$txnId: HTTP ${response.code}")
@@ -68,6 +74,7 @@ class CategoryActionReceiver : BroadcastReceiver() {
                             .build()
                         httpClient.newCall(request).execute().use { response ->
                             if (response.isSuccessful) {
+                                saved = true
                                 Log.i(TAG, "Successfully dismissed txn #$txnId as non-transactional and learned ignore rule")
                             } else {
                                 Log.w(TAG, "Failed to dismiss txn #$txnId: HTTP ${response.code}")
@@ -86,6 +93,7 @@ class CategoryActionReceiver : BroadcastReceiver() {
                             .build()
                         httpClient.newCall(request).execute().use { response ->
                             if (response.isSuccessful) {
+                                saved = true
                                 Log.i(TAG, "Successfully categorized txn #$txnId as '$category'. Merchant memory learned.")
                             } else {
                                 Log.w(TAG, "Failed to submit category: HTTP ${response.code}")
@@ -100,6 +108,7 @@ class CategoryActionReceiver : BroadcastReceiver() {
                             .build()
                         httpClient.newCall(request).execute().use { response ->
                             if (response.isSuccessful) {
+                                saved = true
                                 Log.i(TAG, "Successfully marked txn #$txnId as repayment")
                             } else {
                                 Log.w(TAG, "Failed to mark repayment #$txnId: HTTP ${response.code}")
@@ -114,6 +123,7 @@ class CategoryActionReceiver : BroadcastReceiver() {
                             .build()
                         httpClient.newCall(request).execute().use { response ->
                             if (response.isSuccessful) {
+                                saved = true
                                 Log.i(TAG, "Successfully dismissed repayment for txn #$txnId")
                             } else {
                                 Log.w(TAG, "Failed to dismiss repayment #$txnId: HTTP ${response.code}")
@@ -124,6 +134,12 @@ class CategoryActionReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 Log.e(TAG, "Network exception handling notification action ($actionType): ${e.message}")
             }
+            if (!saved) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Not saved: server unreachable. Set it on the dashboard.", Toast.LENGTH_LONG).show()
+                }
+            }
+            pendingResult.finish()
         }
     }
 

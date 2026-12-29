@@ -8,7 +8,7 @@ from app.models.template import ParserTemplateModel
 from app.parser.engine import parse_message
 from app.parser.models import ParsedTransaction
 from app.parser.registry import get_registry
-from app.parser.reparse import reparse_all
+from app.parser.reparse import reparse_all, reparse_raw_message
 
 router = APIRouter()
 
@@ -151,7 +151,7 @@ async def upload_bank_statement(
     text = contents.decode("utf-8", errors="ignore")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     
-    ingested = 0
+    new_rows = []
     now_ms = int(datetime.utcnow().timestamp() * 1000)
 
     for idx, line in enumerate(lines):
@@ -175,18 +175,22 @@ async def upload_bank_statement(
                 received_at_utc=datetime.utcnow()
             )
             db.add(raw_msg)
-            ingested += 1
+            new_rows.append(raw_msg)
 
-    if ingested > 0:
-        db.commit()
+    db.commit()
 
-    stats = reparse_all(db, limit=None)
+    # Only the uploaded lines are read; the rest of the ledger is left alone
+    parsed = [t for t in (reparse_raw_message(db, raw) for raw in new_rows) if t]
+    ingested = len(parsed)
+    template = sum(t.parsed_by_template_id != "generic_fallback" for t in parsed)
+    stats = {"total_raw": len(new_rows), "template_parsed": template,
+             "fallback_parsed": ingested - template, "unparsed": len(new_rows) - ingested}
 
     return UploadStatementResponse(
         filename=file.filename or "statement.csv",
         total_lines=len(lines),
         ingested_count=ingested,
         reparsed_stats=ReparseResponse(**stats),
-        message=f"Successfully ingested {ingested} new transaction records from statement."
+        message=f"Read {len(new_rows)} new lines and recorded {ingested} transactions."
     )
 

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.category_budget import CategoryBudget
 from app.models.transaction import Transaction
+from app.services.spend import IST, apply_period, is_spend, spend_paise
 
 router = APIRouter()
 
@@ -35,22 +36,25 @@ class CategoryBudgetResponse(BaseModel):
     status: str  # 'healthy' | 'warning' (>=80%) | 'exceeded' (>=100%)
     created_at_utc: datetime
 
+def month_spend_by_category(db: Session) -> dict:
+    """This calendar month's spending (India time), the user's own share only."""
+    today = (datetime.utcnow() + IST).date()
+    txns = apply_period(db.query(Transaction).filter(Transaction.status != "ignored"),
+                        today.replace(day=1), today).all()
+    totals: dict = {}
+    for t in txns:
+        if is_spend(t):
+            name = t.category or "Uncategorized"
+            totals[name] = totals.get(name, 0.0) + spend_paise(t) / 100.0
+    return totals
+
 @router.get("", response_model=List[CategoryBudgetResponse])
 def list_category_budgets(db: Session = Depends(get_db)):
     """
     Lists category budgets with live spending totals, progress percentages, and alert statuses.
     """
     budgets = db.query(CategoryBudget).filter(CategoryBudget.is_active == True).all()
-    all_txns = db.query(Transaction).filter(
-        Transaction.status != "ignored",
-        Transaction.transaction_type == "debit"
-    ).all()
-
-    # Aggregate spending per category
-    spent_by_cat = {}
-    for t in all_txns:
-        cat_name = t.category or "Uncategorized"
-        spent_by_cat[cat_name] = spent_by_cat.get(cat_name, 0.0) + (t.amount_paise / 100.0)
+    spent_by_cat = month_spend_by_category(db)
 
     result = []
     for b in budgets:
@@ -118,13 +122,7 @@ def set_category_budget(
     db.refresh(budget)
 
     # Calculate current spending
-    spent = db.query(Transaction).filter(
-        Transaction.category == payload.category,
-        Transaction.status != "ignored",
-        Transaction.transaction_type == "debit"
-    ).all()
-
-    current_spent = round(sum(t.amount_paise for t in spent) / 100.0, 2)
+    current_spent = round(month_spend_by_category(db).get(budget.category, 0.0), 2)
     remaining = round(max(0.0, limit_val - current_spent), 2)
     pct = round((current_spent / limit_val * 100.0), 1) if limit_val > 0 else 0.0
 

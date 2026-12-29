@@ -42,4 +42,12 @@ class CryptoUtilsTest {
         assertFalse("CVV must be redacted", redacted.contains("123"))
         assertFalse("OTP must be redacted", redacted.contains("987654"))
     }
+
+    @Test
+    fun redactsCodesWrittenBeforeOrLongAfterTheWordOtp() {
+        assertEquals("[REDACTED] is the OTP for Trxn. of INR 1000.00",
+            CryptoUtils.redactSensitiveInfo("111111 is the OTP for Trxn. of INR 1000.00"))
+        assertEquals("The OTP for your transaction amount of Rs. 100.00 at SAMPLE is [REDACTED].",
+            CryptoUtils.redactSensitiveInfo("The OTP for your transaction amount of Rs. 100.00 at SAMPLE is 222222."))
+    }
 }

@@ -103,7 +103,10 @@ def link_self_transfers(db: Session, txn: Transaction) -> None:
             continue
         gap = abs(other.raw_message.received_at_utc - raw.received_at_utc)
         same_reference = bool(extract_references(raw.body) & extract_references(other.raw_message.body))
-        one_side_known = SELF_TRANSFER in (txn.category, other.category) and txn.amount_paise >= 100000
+        debit = txn if txn.transaction_type == "debit" else other
+        # Without a shared reference, never claim a payment that names who it went to
+        one_side_known = (SELF_TRANSFER in (txn.category, other.category)
+                          and txn.amount_paise >= 100000 and not debit.merchant_clean)
         if (same_reference and gap <= timedelta(days=2)) or (one_side_known and gap <= timedelta(hours=6)):
             for side in (txn, other):
                 if side.review_source in (None, "auto"):

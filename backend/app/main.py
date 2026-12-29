@@ -1,6 +1,5 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings, BASE_DIR
 from app.core.database import Base, engine, SessionLocal, migrate_sqlite_schema
 from app.models import *  # Ensure all SQLAlchemy models are registered
@@ -29,14 +28,8 @@ app = FastAPI(
     redoc_url="/redoc"
 )
 
-# Enable CORS for future PWA dashboard access
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS headers: the dashboard is served from this same origin, and allowing other
+# origins would let any website open in the browser read the ledger.
 
 from fastapi.staticfiles import StaticFiles
 

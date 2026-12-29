@@ -263,7 +263,7 @@ async function loadSummaryStats() {
     console.error('Failed loading stats:', err);
     const catContainer = document.getElementById('categoryBreakdownList');
     if (catContainer) {
-      catContainer.innerHTML = `<div style="color:var(--accent-warning); padding:12px; font-size:12px;">⚠️ Unable to connect to server API. If using an AdBlocker (e.g. uBlock/Ghostery), try disabling it for localhost or access via <a href="http://192.168.68.120:8000" style="color:white;">http://192.168.68.120:8000</a></div>`;
+      catContainer.innerHTML = `<div style="color:var(--accent-warning); padding:12px; font-size:12px;">⚠️ Unable to reach the server. Check that it is running, then reload.</div>`;
     }
   }
 }
@@ -311,7 +311,7 @@ function renderIssuerBreakdown(items) {
   container.innerHTML = items.map(iss => {
     const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(iss.amount_inr);
     return `
-      <div onclick="filterByIssuer('${escapeHtml(iss.issuer)}')" class="issuer-clickable-row" style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-bottom:1px solid var(--border-subtle); cursor:pointer; border-radius:var(--radius-sm); transition:background 0.15s ease;" title="Click to view all ${escapeHtml(iss.issuer)} transactions">
+      <div onclick="filterByIssuer(${jsArg(iss.issuer)})" class="issuer-clickable-row" style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-bottom:1px solid var(--border-subtle); cursor:pointer; border-radius:var(--radius-sm); transition:background 0.15s ease;" title="Click to view all ${escapeHtml(iss.issuer)} transactions">
         <div style="display:flex; align-items:center; gap:8px;">
           <span class="issuer-badge">${escapeHtml(iss.issuer)}</span>
           <span style="font-size:12px; color:var(--text-muted);">${iss.count} txn${iss.count > 1 ? 's' : ''}</span>
@@ -436,7 +436,7 @@ function renderTransactionRow(t, showAction) {
     const recFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.reimbursable_inr);
     splitBadgeHtml = `
       <div style="font-size:11px; color:var(--accent-primary); margin-top:3px; display:inline-flex; align-items:center; gap:6px; background:rgba(59, 130, 246, 0.08); padding:2px 8px; border-radius:4px; border:1px solid rgba(59, 130, 246, 0.18);">
-        <span style="display:inline-flex; align-items:center; gap:4px;">${SVG_ICONS.split} Split (${t.split_ratio_label}): My Share ${myShareFormatted} • Owed ${recFormatted}</span>
+        <span style="display:inline-flex; align-items:center; gap:4px;">${SVG_ICONS.split} Split (${escapeHtml(t.split_ratio_label)}): My Share ${myShareFormatted} • Owed ${recFormatted}</span>
         <button onclick="unsplitTransaction(${t.id})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:11px; font-weight:600; padding:0 2px;" title="Cancel Split">✕</button>
       </div>
     `;
@@ -482,10 +482,10 @@ function renderTransactionRow(t, showAction) {
   tagList.forEach(tg => {
     const tagIdentifier = tg.id !== undefined && tg.id !== null ? tg.id : tg.name;
     tagsHtml += `
-      <span class="tag-pill" style="border-color:${tg.color || '#6366F1'};" title="Tag: ${escapeHtml(tg.name)}">
-        <span style="display:inline-flex; align-items:center; color:${tg.color || '#6366F1'};">${getTagSvg(tg.icon, 11)}</span>
+      <span class="tag-pill" style="border-color:${safeColor(tg.color) || '#6366F1'};" title="Tag: ${escapeHtml(tg.name)}">
+        <span style="display:inline-flex; align-items:center; color:${safeColor(tg.color) || '#6366F1'};">${getTagSvg(tg.icon, 11)}</span>
         <span>${escapeHtml(tg.name)}</span>
-        <button onclick="removeTagFromTxn(${t.id}, '${escapeHtml(String(tagIdentifier))}', event)" class="tag-pill-remove" title="Remove tag">${SVG_ICONS.close}</button>
+        <button onclick="removeTagFromTxn(${t.id}, ${jsArg(String(tagIdentifier))}, event)" class="tag-pill-remove" title="Remove tag">${SVG_ICONS.close}</button>
       </span>
     `;
   });
@@ -587,10 +587,10 @@ function renderMobileTransactionCard(t) {
   mobTagList.forEach(tg => {
     const tagIdentifier = tg.id !== undefined && tg.id !== null ? tg.id : tg.name;
     mobTagsHtml += `
-      <span class="tag-pill" style="border-color:${tg.color || '#6366F1'}; font-size:10px; padding:1px 5px;" title="Tag: ${escapeHtml(tg.name)}">
-        <span style="display:inline-flex; align-items:center; color:${tg.color || '#6366F1'};">${getTagSvg(tg.icon, 10)}</span>
+      <span class="tag-pill" style="border-color:${safeColor(tg.color) || '#6366F1'}; font-size:10px; padding:1px 5px;" title="Tag: ${escapeHtml(tg.name)}">
+        <span style="display:inline-flex; align-items:center; color:${safeColor(tg.color) || '#6366F1'};">${getTagSvg(tg.icon, 10)}</span>
         <span>${escapeHtml(tg.name)}</span>
-        <button onclick="removeTagFromTxn(${t.id}, '${escapeHtml(String(tagIdentifier))}', event)" class="tag-pill-remove" title="Remove tag">${SVG_ICONS.close}</button>
+        <button onclick="removeTagFromTxn(${t.id}, ${jsArg(String(tagIdentifier))}, event)" class="tag-pill-remove" title="Remove tag">${SVG_ICONS.close}</button>
       </span>
     `;
   });
@@ -701,7 +701,7 @@ async function loadUnreviewedQueue() {
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <div>
               <div style="font-weight:700; font-size:16px; color:var(--text-primary);">${escapeHtml(merchant)}</div>
-              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${escapeHtml(t.issuer)} • ${t.card_type}${more ? ` • +${more} more from this merchant` : ''}</div>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${escapeHtml(t.issuer)} • ${escapeHtml(t.card_type)}${more ? ` • +${more} more from this merchant` : ''}</div>
               ${splitNotice}
             </div>
             <div style="display:flex; align-items:center; gap:12px;">
@@ -849,7 +849,7 @@ async function loadCategoryCatalog() {
         const customObj = isCustom ? customMap.get(c.toLowerCase()) : null;
         const badge = isCustom
           ? `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:rgba(99, 102, 241, 0.15); color:var(--accent-primary); padding:1px 6px; border-radius:4px; margin-left:4px;">Custom</span>
-             <button onclick="promptDeleteCustomCategory(${customObj.id}, '${escapeHtml(c)}')" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:12px; font-weight:700; padding:0 2px; margin-left:4px; display:inline-flex; align-items:center;" title="Delete Custom Category">✕</button>`
+             <button onclick="promptDeleteCustomCategory(${customObj.id}, ${jsArg(c)})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:12px; font-weight:700; padding:0 2px; margin-left:4px; display:inline-flex; align-items:center;" title="Delete Custom Category">✕</button>`
           : `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:rgba(255, 255, 255, 0.05); color:var(--text-muted); padding:1px 6px; border-radius:4px; margin-left:4px;">Standard</span>`;
         return `
           <div class="chip" style="min-height:30px; padding:4px 10px; font-size:12px; display:inline-flex; align-items:center; gap:4px; background:var(--bg-surface); border:1px solid var(--border-subtle);">
@@ -1029,10 +1029,7 @@ async function loadMerchantRules() {
   if (!container) return;
 
   try {
-    let res = await fetch('/api/v1/merchant-rules');
-    if (!res.ok) {
-      res = await fetch('/api/v1/rules/merchant');
-    }
+    const res = await fetch('/api/v1/rules/merchant');
     if (!res.ok) return;
     const rules = await res.json();
 
@@ -1165,6 +1162,15 @@ async function uploadStatementFile(file) {
       statusEl.textContent = `Upload error: ${err.message}`;
     }
   }
+}
+
+// A value passed to a handler written inside an HTML attribute: a JS string, then HTML-escaped
+function jsArg(value) {
+  return escapeHtml(JSON.stringify(String(value ?? '')));
+}
+
+function safeColor(value) {
+  return /^#[0-9a-fA-F]{3,8}$/.test(value || '') ? value : '';
 }
 
 function escapeHtml(str) {
@@ -1545,7 +1551,7 @@ function renderTagTableRow(tag) {
     <tr>
       <td>
         <div style="display:flex; align-items:center; gap:8px;">
-          <div style="width:28px; height:28px; border-radius:var(--radius-sm); background:rgba(99, 102, 241, 0.1); border:1px solid ${tag.color || 'var(--border-subtle)'}; display:flex; align-items:center; justify-content:center; color:${tag.color || 'var(--accent-primary)'}; flex-shrink:0;">
+          <div style="width:28px; height:28px; border-radius:var(--radius-sm); background:rgba(99, 102, 241, 0.1); border:1px solid ${safeColor(tag.color) || 'var(--border-subtle)'}; display:flex; align-items:center; justify-content:center; color:${safeColor(tag.color) || 'var(--accent-primary)'}; flex-shrink:0;">
             ${getTagSvg(tag.icon, 14)}
           </div>
           <div>
@@ -1560,7 +1566,7 @@ function renderTagTableRow(tag) {
       <td style="font-family:var(--font-mono); font-size:12px; color:var(--text-secondary);">${tag.transaction_count} txn${tag.transaction_count === 1 ? '' : 's'}</td>
       <td>${breakdownHtml}</td>
       <td style="text-align:right; white-space:nowrap;">
-        <button class="btn btn-secondary btn-sm" style="height:28px; padding:0 8px; font-size:11px; margin-right:4px;" onclick="filterByTag('${escapeHtml(tag.name)}')">View in Ledger</button>
+        <button class="btn btn-secondary btn-sm" style="height:28px; padding:0 8px; font-size:11px; margin-right:4px;" onclick="filterByTag(${jsArg(tag.name)})">View in Ledger</button>
         <button class="btn btn-secondary btn-sm" style="height:28px; padding:0 8px; font-size:11px; margin-right:4px;" onclick="editTagFromButton(${tag.id})">Edit</button>
         <button class="btn-icon-only" style="width:28px; height:28px;" onclick="openDeleteTagConfirm(${tag.id}, event)" title="Delete Tag">${SVG_ICONS.trash}</button>
       </td>
@@ -1586,7 +1592,7 @@ function renderTagMobileCard(tag) {
     <div class="mobile-txn-card">
       <div class="mobile-txn-top">
         <div style="display:flex; align-items:center; gap:8px;">
-          <div style="width:26px; height:26px; border-radius:var(--radius-sm); background:rgba(99, 102, 241, 0.1); border:1px solid ${tag.color || 'var(--border-subtle)'}; display:flex; align-items:center; justify-content:center; color:${tag.color || 'var(--accent-primary)'};">
+          <div style="width:26px; height:26px; border-radius:var(--radius-sm); background:rgba(99, 102, 241, 0.1); border:1px solid ${safeColor(tag.color) || 'var(--border-subtle)'}; display:flex; align-items:center; justify-content:center; color:${safeColor(tag.color) || 'var(--accent-primary)'};">
             ${getTagSvg(tag.icon, 13)}
           </div>
           <div>
@@ -1602,7 +1608,7 @@ function renderTagMobileCard(tag) {
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; border-top:1px solid var(--border-subtle); padding-top:6px;">
         <span style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono);">${tag.transaction_count} txns</span>
         <div style="display:flex; gap:6px;">
-          <button class="btn btn-secondary btn-sm" style="height:26px; padding:0 8px; font-size:11px;" onclick="filterByTag('${escapeHtml(tag.name)}')">View</button>
+          <button class="btn btn-secondary btn-sm" style="height:26px; padding:0 8px; font-size:11px;" onclick="filterByTag(${jsArg(tag.name)})">View</button>
           <button class="btn btn-secondary btn-sm" style="height:26px; padding:0 8px; font-size:11px;" onclick="editTagFromButton(${tag.id})">Edit</button>
           <button class="btn-icon-only" style="width:26px; height:26px;" onclick="openDeleteTagConfirm(${tag.id}, event)" title="Delete Tag">${SVG_ICONS.trash}</button>
         </div>
@@ -2213,8 +2219,8 @@ async function toggleTagPopover(event, txnId) {
 
   if (allTagsCache && allTagsCache.length > 0) {
     listEl.innerHTML = allTagsCache.map(tg => `
-      <button type="button" class="popover-tag-item" onclick="attachTagFromPopover('${escapeHtml(tg.name)}')">
-        <span style="display:inline-flex; align-items:center; color:${tg.color || '#6366F1'};">${getTagSvg(tg.icon, 12)}</span>
+      <button type="button" class="popover-tag-item" onclick="attachTagFromPopover(${jsArg(tg.name)})">
+        <span style="display:inline-flex; align-items:center; color:${safeColor(tg.color) || '#6366F1'};">${getTagSvg(tg.icon, 12)}</span>
         <span>${escapeHtml(tg.name)}</span>
       </button>
     `).join('');

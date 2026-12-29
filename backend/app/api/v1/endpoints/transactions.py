@@ -284,6 +284,11 @@ def get_summary_stats(
         movements=movements
     )
 
+def _csv_text(value: Optional[str]) -> str:
+    """Stops a spreadsheet running text that starts like a formula."""
+    value = value or ""
+    return f"'{value}" if value[:1] in ("=", "+", "-", "@") else value
+
 @router.get("/export/csv")
 def export_transactions_csv(
     category: Optional[str] = Query(None),
@@ -313,10 +318,10 @@ def export_transactions_csv(
         writer.writerow([
             t.id,
             t.transacted_at_utc.isoformat() if t.transacted_at_utc else "",
-            t.merchant_clean or "",
-            t.merchant_raw or "",
-            t.category or "Uncategorized",
-            t.issuer,
+            _csv_text(t.merchant_clean),
+            _csv_text(t.merchant_raw),
+            _csv_text(t.category or "Uncategorized"),
+            _csv_text(t.issuer),
             t.card_type,
             t.card_last4 or "",
             t.transaction_type,
