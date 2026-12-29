@@ -1346,121 +1346,195 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-async function loadAnalyticsTrends() {
+let trendData = null;
+const rupees = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(v);
+const monthName = (key, style = 'short') => new Date(`${key}-01T00:00:00`).toLocaleDateString('en-IN', { month: style, year: 'numeric' });
+
+async function loadAnalyticsTrends(month) {
   try {
-    let res = await fetch('/api/v1/insights/monthly-trends');
-    if (!res.ok) {
-      res = await fetch('/api/v1/analytics/monthly-trends');
-    }
+    const wanted = month || document.getElementById('trendMonth').value;
+    const res = await fetch(`/api/v1/analytics/spending${wanted ? `?month=${encodeURIComponent(wanted)}` : ''}`);
     if (!res.ok) return;
-    const data = await res.json();
-
-    // KPI Banner
-    const cumFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(data.cumulative_spend_inr);
-    const avgFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(data.avg_monthly_spend_inr);
-    const peakFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(data.peak_month_spend_inr);
-
-    document.getElementById('valAnalyticsCumulative').textContent = cumFormatted;
-    document.getElementById('valAnalyticsAvg').textContent = avgFormatted;
-    document.getElementById('valAnalyticsPeak').textContent = `${data.peak_month_label} (${peakFormatted})`;
-
-    // Insights List
-    const insightsContainer = document.getElementById('analyticsInsightsList');
-    if (insightsContainer && data.insights) {
-      insightsContainer.innerHTML = data.insights.map(item => `<div>• ${escapeHtml(item)}</div>`).join('');
-    }
-
-    // Render Charts & Matrix
-    renderMonthlyBarChart(data.monthly_totals);
-    renderOverallCategoryDonut(data.overall_category_distribution);
-    renderCategoryMatrix(data.monthly_matrix);
-
+    trendData = await res.json();
+    renderTrends();
   } catch (err) {
-    console.error('Failed to load analytics trends:', err);
+    console.error('Failed to load trends:', err);
   }
 }
 
-function renderMonthlyBarChart(monthlyTotals) {
-  const container = document.getElementById('barChartContainer');
-  if (!container) return;
+function renderTrends() {
+  const d = trendData;
+  document.getElementById('trendEmpty').hidden = d.months.length > 0;
+  document.getElementById('trendBody').hidden = d.months.length === 0;
+  if (!d.months.length) return;
 
-  if (!monthlyTotals || monthlyTotals.length === 0) {
-    container.innerHTML = `<div style="color:var(--text-muted); align-self:center;">No monthly data available.</div>`;
-    return;
-  }
+  const select = document.getElementById('trendMonth');
+  select.innerHTML = [...d.months].reverse().map(m => `<option value="${m.key}">${monthName(m.key, 'long')}</option>`).join('');
+  select.value = d.selected;
 
-  const maxVal = Math.max(...monthlyTotals.map(m => m.total_spend_inr), 1);
+  const now = d.months.find(m => m.key === d.selected);
+  const spent = d.daily.current.at(-1) || 0;
+  const before = d.previous ? d.daily.previous[Math.min(d.running ? d.days : d.daily.previous.length, d.daily.previous.length) - 1] : null;
+  const uncategorized = now.categories.Uncategorized || 0;
+  const share = now.total ? Math.round(uncategorized / now.total * 100) : 0;
+  const span = d.running ? `1–${d.days} ${monthName(d.selected)}` : monthName(d.selected);
+  const versus = d.previous ? (d.running ? `the same days of ${monthName(d.previous)}` : monthName(d.previous)) : '';
 
-  container.innerHTML = monthlyTotals.map(m => {
-    const heightPct = Math.max(10, Math.round((m.total_spend_inr / maxVal) * 100));
-    const formattedAmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(m.total_spend_inr);
-    const changeBadge = m.mom_change_pct !== null 
-      ? `<span style="font-size:10px; font-weight:600; color:${m.mom_change_pct >= 0 ? 'var(--accent-warning)' : 'var(--accent-success)'};">${m.mom_change_pct >= 0 ? '+' : ''}${m.mom_change_pct}%</span>`
-      : '';
+  const tiles = [
+    [`Spent, ${span}`, rupees(spent), ''],
+    ['Against the month before', before ? `${spent >= before ? '▲' : '▼'} ${Math.abs(Math.round((spent - before) / before * 100))}%` : '—',
+      before ? `${rupees(Math.abs(spent - before))} ${spent >= before ? 'more' : 'less'} than ${versus}` : 'No earlier month to compare'],
+    ['Average a day', rupees(spent / d.days), `over ${d.days} days`]
+  ];
+  document.getElementById('trendTiles').innerHTML = tiles.map(([label, value, note]) => `
+    <div class="metric-card"><div class="metric-label">${label}</div><div class="metric-value">${value}</div><div class="trend-sub">${note}</div></div>`).join('');
 
-    return `
-      <div style="display:flex; flex-direction:column; align-items:center; flex:1; max-width:80px; height:100%; justify-content:flex-end; gap:6px;">
-        <div style="font-size:10px; font-family:var(--font-mono); color:var(--text-muted);">${formattedAmt}</div>
-        <div style="width:100%; background:var(--accent-primary); border-radius:var(--radius-sm) var(--radius-sm) 0 0; height:${heightPct}%; min-height:8px; transition:height 0.3s ease;" title="${m.month_label}: ${formattedAmt}"></div>
-        <div style="font-size:11px; font-weight:600; color:var(--text-primary); text-align:center;">${escapeHtml(m.month_label)}</div>
-        ${changeBadge}
-      </div>
-    `;
-  }).join('');
+  const note = document.getElementById('trendNote');
+  note.hidden = share === 0;
+  note.innerHTML = `${share}% of this month's spending has no category yet, so the category views cover the other ${100 - share}%.
+    <button type="button" class="link" onclick="showSection('review')">Categorize in Review</button>`;
+
+  renderTrendDaily();
+  renderTrendMonths();
+  renderTrendChange(versus);
+  renderTrendMerchants();
+  renderTrendMoved(now);
 }
 
-function renderOverallCategoryDonut(categories) {
-  const container = document.getElementById('donutChartContainer');
-  if (!container) return;
+// Cumulative line: this month over the month before, drawn at the real width
+function renderTrendDaily() {
+  const d = trendData;
+  const box = document.getElementById('trendDaily');
+  const width = box.clientWidth;
+  if (!width) return;
+  const height = 220, left = 44, right = 8, top = 10, bottom = 22;
+  const current = d.daily.current, previous = d.daily.previous;
+  const span = Math.max(d.days_in_month, previous.length);
+  const peak = Math.max(...current, ...previous, 1);
+  const unit = 10 ** Math.floor(Math.log10(peak / 3));
+  const step = [1, 2, 2.5, 5, 10].map(n => n * unit).find(n => n * 3 >= peak);
+  const max = step * 3;
+  const x = day => left + (day - 1) / (span - 1) * (width - left - right);
+  const y = v => top + (1 - v / max) * (height - top - bottom);
+  const path = line => line.map((v, i) => `${i ? 'L' : 'M'}${x(i + 1).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+  const short = v => v >= 100000 ? `${+(v / 100000).toFixed(1)}L` : v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : v;
 
-  if (!categories || categories.length === 0) {
-    container.innerHTML = `<div style="color:var(--text-muted); padding:24px; text-align:center;">No category data available.</div>`;
-    return;
-  }
+  const thisName = monthName(d.selected);
+  const lastName = d.previous ? monthName(d.previous) : null;
+  box.innerHTML = `
+    <div class="trend-legend">
+      <span><i style="background:var(--accent-primary)"></i>${thisName}</span>
+      ${lastName ? `<span><i style="background:var(--text-muted)"></i>${lastName}</span>` : ''}
+    </div>
+    <svg width="${width}" height="${height}" role="img" tabindex="0" aria-label="Cumulative spending by day, ${thisName}${lastName ? ' and ' + lastName : ''}. Use left and right arrows to read each day.">
+      ${[0, 1, 2, 3].map(i => `<line x1="${left}" x2="${width - right}" y1="${y(step * i)}" y2="${y(step * i)}" class="trend-grid"/><text x="${left - 6}" y="${y(step * i) + 4}" text-anchor="end">${short(step * i)}</text>`).join('')}
+      ${[1, 8, 15, 22, span].map(day => `<text x="${x(day)}" y="${height - 6}" text-anchor="${day === 1 ? 'start' : day === span ? 'end' : 'middle'}">${day}</text>`).join('')}
+      ${previous.length ? `<path d="${path(previous)}" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linejoin="round"/>` : ''}
+      <path d="${path(current)}" fill="none" stroke="var(--accent-primary)" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="${x(current.length)}" cy="${y(current.at(-1) || 0)}" r="4" fill="var(--accent-primary)"/>
+      <line class="trend-cursor" y1="${top}" y2="${height - bottom}" x1="-9" x2="-9"/>
+    </svg>
+    <div class="trend-readout" aria-live="polite"></div>`;
 
-  container.innerHTML = categories.map(cat => {
-    const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(cat.amount_inr);
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--border-subtle);">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHtml(cat.category)}</span>
+  const svg = box.querySelector('svg');
+  let day = current.length;
+  const read = next => {
+    day = Math.min(span, Math.max(1, next));
+    svg.querySelector('.trend-cursor').setAttribute('x1', x(day));
+    svg.querySelector('.trend-cursor').setAttribute('x2', x(day));
+    const parts = [`Day ${day}`];
+    if (day <= current.length) parts.push(`${thisName} ${rupees(current[day - 1])}`);
+    if (day <= previous.length) parts.push(`${lastName} ${rupees(previous[day - 1])}`);
+    box.querySelector('.trend-readout').textContent = parts.join(' · ');
+  };
+  svg.onpointermove = svg.onpointerdown = e => read(Math.round((e.clientX - svg.getBoundingClientRect().left - left) / (width - left - right) * (span - 1)) + 1);
+  svg.onkeydown = e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); read(day + (e.key === 'ArrowLeft' ? -1 : 1)); }
+  };
+  read(day);
+}
+
+// Colour belongs to the category: ranked over all months, so picking a month repaints nothing
+function trendSeries() {
+  const totals = {};
+  trendData.months.forEach(m => Object.entries(m.categories).forEach(([c, v]) => { if (c !== 'Uncategorized') totals[c] = (totals[c] || 0) + v; }));
+  const named = Object.keys(totals).sort((a, b) => totals[b] - totals[a]).slice(0, 5);
+  return [
+    ...named.map((c, i) => ({ name: c, color: `var(--series-${i + 1})`, value: m => m.categories[c] || 0 })),
+    { name: 'Other categories', color: 'var(--series-other)', value: m => Object.entries(m.categories).reduce((sum, [c, v]) => sum + (c === 'Uncategorized' || named.includes(c) ? 0 : v), 0) },
+    { name: 'Uncategorized', color: 'var(--series-none)', value: m => m.categories.Uncategorized || 0 }
+  ];
+}
+
+function renderTrendMonths() {
+  const showNone = document.getElementById('trendShowUncat').checked;
+  const series = trendSeries().filter(s => showNone || s.name !== 'Uncategorized');
+  const months = [...trendData.months].reverse().slice(0, 6);
+  const sum = m => series.reduce((total, s) => total + s.value(m), 0);
+  const max = Math.max(...months.map(sum), 1);
+  const used = series.filter(s => months.some(m => s.value(m) > 0));
+
+  document.getElementById('trendMonths').innerHTML = `
+    ${months.map(m => `
+      <div class="trend-month">
+        <div class="trend-line"><span class="strong">${monthName(m.key)}</span><span>${rupees(sum(m))}${showNone ? '' : ' categorized'}</span></div>
+        <div class="trend-stack" style="width:${sum(m) / max * 100}%" role="img" aria-label="${escapeHtml(used.filter(s => s.value(m)).map(s => `${s.name} ${rupees(s.value(m))}`).join(', '))}">
+          ${used.filter(s => s.value(m) > 0).map(s => `<span style="flex:${s.value(m)}; background:${s.color}" title="${escapeHtml(s.name)}: ${rupees(s.value(m))}"></span>`).join('')}
         </div>
-        <div style="font-family:var(--font-mono); font-size:13px; color:var(--text-secondary);">
-          ${formatted} <span style="font-size:11px; color:var(--text-muted);">(${cat.percentage}%)</span>
-        </div>
-      </div>
-    `;
-  }).join('');
+      </div>`).join('')}
+    <div class="trend-legend">${used.map(s => `<span><i style="background:${s.color}"></i>${escapeHtml(s.name)}</span>`).join('')}</div>
+    <details class="trend-table">
+      <summary>Show the figures</summary>
+      <div class="trend-scroll"><table>
+        <thead><tr><th>Category</th>${months.map(m => `<th class="num">${monthName(m.key)}</th>`).join('')}</tr></thead>
+        <tbody>${used.map(s => `<tr><th>${escapeHtml(s.name)}</th>${months.map(m => `<td class="num">${rupees(s.value(m))}</td>`).join('')}</tr>`).join('')}</tbody>
+      </table></div>
+    </details>`;
 }
 
-function renderCategoryMatrix(monthlyMatrix) {
-  const container = document.getElementById('analyticsMatrixContainer');
-  if (!container) return;
-
-  if (!monthlyMatrix || monthlyMatrix.length === 0) {
-    container.innerHTML = `<div style="color:var(--text-muted); padding:16px;">No matrix data available.</div>`;
-    return;
-  }
-
-  container.innerHTML = monthlyMatrix.map(monthData => {
-    return `
-      <div style="background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:14px;">
-        <div style="font-weight:600; font-size:14px; color:var(--text-primary); margin-bottom:10px;">${escapeHtml(monthData.month_label)} Breakdown</div>
-        <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:10px;">
-          ${monthData.categories.map(c => {
-            const amtFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(c.amount_inr);
-            return `
-              <div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:8px 12px;">
-                <span style="font-size:12px; color:var(--text-primary); text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${escapeHtml(c.category)}</span>
-                <span style="font-family:var(--font-mono); font-size:12px; font-weight:600; color:var(--text-secondary);">${amtFormatted} (${c.percentage}%)</span>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    `;
-  }).join('');
+function renderTrendChange(versus) {
+  const d = trendData;
+  document.getElementById('trendChange').innerHTML = `
+    <p class="trend-sub">${d.previous ? `Compared with ${versus}` : 'No earlier month to compare'}</p>
+    ${d.category_change.map(r => {
+      const diff = r.current - r.previous;
+      const change = !d.previous ? '' : !r.previous ? 'new' : Math.round(diff) === 0 ? 'no change'
+        : `${diff > 0 ? '▲' : '▼'} ${rupees(Math.abs(diff))}${r.previous >= 500 ? ` (${Math.abs(Math.round(diff / r.previous * 100))}%)` : ''}`;
+      return `<div class="trend-row${r.category === 'Uncategorized' ? ' muted' : ''}">
+        <span>${escapeHtml(r.category)}</span><span class="strong">${rupees(r.current)}</span>
+        <small></small><small>${change}</small>
+      </div>`;
+    }).join('')}`;
 }
+
+function trendBars(rows) {
+  const max = Math.max(...rows.map(r => r.amount), 1);
+  return rows.map(r => `
+    <div class="trend-bar">
+      <div class="trend-line"><span>${escapeHtml(r.name)}${r.note ? ` <small class="muted">${r.note}</small>` : ''}</span><span class="strong">${rupees(r.amount)}</span></div>
+      <div class="trend-track"><span style="width:${Math.max(r.amount / max * 100, 1)}%; background:${r.color || 'var(--accent-primary)'}"></span></div>
+    </div>`).join('');
+}
+
+function renderTrendMerchants() {
+  document.getElementById('trendMerchants').innerHTML = trendData.merchants.length
+    ? trendBars(trendData.merchants.map(m => ({ ...m, note: m.count > 1 ? `${m.count} payments` : '' })))
+    : '<div class="empty">No spending this month.</div>';
+}
+
+function renderTrendMoved(month) {
+  const moved = Object.entries(month.moved).sort((a, b) => b[1] - a[1]);
+  const labels = { 'Self Transfer': 'Transfers to your own accounts', 'Card Bill Payment': 'Card bill payments', 'Investment': 'Investments', 'Cash Withdrawal': 'Cash withdrawals' };
+  document.getElementById('trendMoved').innerHTML = `
+    <p class="trend-sub">Money out of your accounts in ${monthName(month.key)}. Only the first line counts as spending.</p>
+    ${trendBars([{ name: 'Spending', amount: month.total }, ...moved.map(([c, v]) => ({ name: labels[c] || c, amount: v, color: 'var(--series-none)' }))])}`;
+}
+
+let trendResize;
+window.addEventListener('resize', () => {
+  clearTimeout(trendResize);
+  trendResize = setTimeout(() => { if (trendData?.months.length) renderTrendDaily(); }, 150);
+});
 
 function toggleTxnSplitControls(txnId) {
   const el = document.getElementById(`splitChips_${txnId}`);

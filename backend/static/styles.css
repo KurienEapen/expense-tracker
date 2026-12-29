@@ -18,6 +18,8 @@
   --accent-success: #1d6b50;
   --accent-warning: #8a5a00;
   --accent-danger: #b3362c;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac;
+  --series-other: #6b6d66; --series-none: #c9c8c2;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-sans);
   --radius-sm: 6px;
@@ -43,6 +45,8 @@
     --accent-success: #6cc3a0;
     --accent-warning: #d9a84a;
     --accent-danger: #ef8a7f;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b;
+    --series-other: #a3a59d; --series-none: #4a4c47;
   }
 }
 
@@ -308,6 +312,43 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 .tag-pill-remove::after { content: ""; position: absolute; inset: -9px; }
 .btn-tag-action, .btn-icon, .link, .popover-close { min-height: 24px; min-width: 24px; }
 
+/* Trends */
+.trends { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.trends [hidden] { display: none; }
+.trends .panel { min-width: 0; }
+.trend-toolbar { display: flex; align-items: center; gap: 8px; }
+.trend-toolbar select { width: auto; }
+.trend-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.trend-tiles .metric-card { background: var(--bg-card); }
+.trend-sub { font-size: 12px; color: var(--text-secondary); }
+.trend-note { font-size: 13px; padding: 10px 14px; background: var(--accent-soft); border-radius: var(--radius-sm); }
+.trend-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; align-items: start; }
+.trend-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-secondary); margin: 8px 0; }
+.trend-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+#trendDaily svg { display: block; touch-action: pan-y; }
+#trendDaily text { font-size: 11px; fill: var(--text-secondary); }
+.trend-grid { stroke: var(--border-subtle); stroke-width: 1; }
+.trend-cursor { stroke: var(--border-strong); stroke-width: 1; }
+.trend-readout { font-size: 13px; min-height: 20px; }
+.trend-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); min-height: 32px; }
+.trend-month { margin-top: 10px; }
+.trend-line { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.trend-line > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.trend-line > span:last-child { white-space: nowrap; }
+.trend-stack { display: flex; gap: 2px; height: 24px; margin-top: 4px; border-radius: 4px; overflow: hidden; }
+.trend-stack span { min-width: 2px; }
+.trend-table summary { cursor: pointer; font-size: 13px; min-height: 32px; display: flex; align-items: center; color: var(--accent-primary); }
+.trend-scroll { overflow-x: auto; }
+.trend-scroll table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.trend-scroll th, .trend-scroll td { padding: 6px 8px; border-top: 1px solid var(--border-subtle); text-align: left; font-weight: 400; }
+.trend-scroll .num { text-align: right; white-space: nowrap; }
+.trend-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; justify-items: start; padding: 8px 0; border-top: 1px solid var(--border-subtle); font-size: 13px; }
+.trend-row > :nth-child(even) { justify-self: end; }
+.trend-row small { font-size: 12px; color: var(--text-secondary); }
+.trend-bar { padding: 7px 0; }
+.trend-track { height: 6px; margin-top: 4px; }
+.trend-track span { display: block; height: 100%; border-radius: 0 3px 3px 0; }
+
 /* Phone navigation */
 .mobile-nav, .mobile-links { display: none; }
 
@@ -479,4 +520,7 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
   .btn-icon, .btn-icon-only, .btn-tag-action, .popover-close, .chip { min-width: 44px !important; }
   .btn-tag-action, .link { display: inline-flex; align-items: center; justify-content: center; }
   .icon-btn-choice, .swatch-btn { min-width: 40px; min-height: 40px; }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .trend-check, .trend-table summary { min-height: 44px; }
 }

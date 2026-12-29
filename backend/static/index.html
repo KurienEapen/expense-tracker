@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20261229_a11y3">
-  <script src="/config.js?v=20261229_a11y3"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261229_trends2">
+  <script src="/config.js?v=20261229_trends2"></script>
   <title>Passbook</title>
 </head>
 <body>
@@ -251,67 +251,45 @@
         </div>
 
         <!-- Analytics & Category Trends Section -->
-        <div class="panel" id="sectionAnalytics" style="display:none; flex-direction:column; gap:24px;">
-          
-          <!-- KPI Summary Banner -->
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px;">
-            <div class="metric-card">
-              <div class="metric-label">Total spent</div>
-              <div class="metric-value" id="valAnalyticsCumulative">₹0</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">Monthly average</div>
-              <div class="metric-value" id="valAnalyticsAvg">₹0</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">Highest month</div>
-              <div class="metric-value" id="valAnalyticsPeak">-</div>
-            </div>
+        <div id="sectionAnalytics" class="trends" style="display:none;">
+          <div class="trend-toolbar">
+            <label for="trendMonth">Month</label>
+            <select id="trendMonth" class="input-control" onchange="loadAnalyticsTrends(this.value)"></select>
           </div>
+          <div id="trendEmpty" class="panel empty" hidden>No spending recorded yet.</div>
+          <div id="trendBody" class="trends">
+            <div class="trend-tiles" id="trendTiles"></div>
+            <p class="trend-note" id="trendNote" hidden></p>
 
-          <!-- Insights Box -->
-          <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:16px;">
-            <div style="font-size:14px; font-weight:600; color:var(--text-primary); margin-bottom:8px;">Notes</div>
-            <div id="analyticsInsightsList" style="display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--text-secondary);">
-              Loading insights...
-            </div>
-          </div>
+            <section class="panel">
+              <div class="panel-header"><h2 class="panel-title">Spending so far, day by day</h2></div>
+              <div id="trendDaily"></div>
+            </section>
 
-          <!-- Visual Charts Grid -->
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:24px;">
-            
-            <!-- Monthly Spend Bar Chart -->
-            <div class="panel" style="border:1px solid var(--border-subtle);">
+            <section class="panel">
               <div class="panel-header">
-                <h2 class="panel-title">Spending by month</h2>
+                <h2 class="panel-title">Each month by category</h2>
+                <label class="trend-check"><input type="checkbox" id="trendShowUncat" checked onchange="renderTrendMonths()"> Show Uncategorized</label>
               </div>
-              <div id="barChartContainer" style="min-height:220px; display:flex; align-items:flex-end; justify-content:space-around; gap:12px; padding:24px 12px 12px; background:var(--bg-app); border-radius:var(--radius-sm);">
-                <div style="color:var(--text-muted); align-self:center;">Loading bar chart...</div>
-              </div>
+              <div id="trendMonths"></div>
+            </section>
+
+            <div class="trend-columns">
+              <section class="panel">
+                <div class="panel-header"><h2 class="panel-title">Change by category</h2></div>
+                <div id="trendChange"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-header"><h2 class="panel-title">Top merchants</h2></div>
+                <div id="trendMerchants"></div>
+              </section>
             </div>
 
-            <!-- Overall Category Donut / Share Chart -->
-            <div class="panel" style="border:1px solid var(--border-subtle);">
-              <div class="panel-header">
-                <h2 class="panel-title">By category, all time</h2>
-              </div>
-              <div id="donutChartContainer" style="display:flex; flex-direction:column; gap:12px;">
-                <div style="color:var(--text-muted); padding:24px; text-align:center;">Loading distribution...</div>
-              </div>
-            </div>
-
+            <section class="panel">
+              <div class="panel-header"><h2 class="panel-title">Spent or only moved</h2></div>
+              <div id="trendMoved"></div>
+            </section>
           </div>
-
-          <!-- Month-by-Month Category Spend Table -->
-          <div class="panel" style="border:1px solid var(--border-subtle);">
-            <div class="panel-header">
-              <h2 class="panel-title">Categories by month</h2>
-            </div>
-            <div id="analyticsMatrixContainer" style="display:flex; flex-direction:column; gap:16px;">
-              <div style="color:var(--text-muted); padding:16px;">Loading category matrix...</div>
-            </div>
-          </div>
-
         </div>
 
         <!-- Budgets & Custom Rules Section -->
@@ -720,6 +698,6 @@
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261229_a11y3"></script>
+  <script src="/app.js?v=20261229_trends2"></script>
 </body>
 </html>

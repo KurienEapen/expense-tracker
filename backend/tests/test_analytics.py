@@ -63,3 +63,33 @@ def test_monthly_trends_analytics_endpoint(client, db: Session):
 
     # Insights exist
     assert len(data["insights"]) > 0
+
+
+def test_spending_breakdown_counts_only_spending_and_compares_months(client, db: Session):
+    def debit(day, month, paise, category, merchant="Swiggy", **extra):
+        return Transaction(
+            source="sms_ingest", issuer="HDFC", card_type="credit_card", transaction_type="debit",
+            amount_paise=paise, currency="INR", merchant_raw=merchant, merchant_clean=merchant,
+            category=category, transacted_at_utc=datetime(2025, month, day, 6, 0, 0),
+            status="parsed", **extra)
+
+    db.add_all([
+        debit(3, 3, 100000, "Food & Dining"),
+        debit(4, 4, 40000, "Food & Dining"),
+        debit(5, 4, 90000, "Uncategorized", merchant="Transaction"),
+        debit(6, 4, 80000, "Grocery", is_split=True, my_share_paise=20000),
+        debit(7, 4, 500000, "Card Bill Payment"),
+    ])
+    db.commit()
+
+    data = client.get("/api/v1/analytics/spending?month=2025-04").json()
+
+    assert data["previous"] == "2025-03" and data["running"] is False
+    april = data["months"][-1]
+    assert april["total"] == 1500.0  # own share of the split, no card bill
+    assert april["moved"] == {"Card Bill Payment": 5000.0}
+    assert data["daily"]["current"][-1] == 1500.0 and data["daily"]["previous"][-1] == 1000.0
+    food = next(r for r in data["category_change"] if r["category"] == "Food & Dining")
+    assert (food["current"], food["previous"]) == (400.0, 1000.0)
+    assert data["category_change"][-1]["category"] == "Uncategorized"
+    assert data["merchants"][0]["name"] == "No merchant name"

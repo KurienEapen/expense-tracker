@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from collections import defaultdict
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends
@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.transaction import Transaction
-from app.services.spend import is_spend, ist_date, spend_paise
+from app.categorizer.money_movement import NON_SPEND_CATEGORIES
+from app.services.spend import IST, is_spend, ist_date, spend_paise
 
 router = APIRouter()
 
@@ -200,3 +201,93 @@ def get_monthly_trends(db: Session = Depends(get_db)):
         overall_category_distribution=overall_cat_list,
         insights=insights
     )
+
+
+def _rupees(paise: int) -> float:
+    return round(paise / 100.0, 2)
+
+
+@router.get("/spending")
+def get_spending_breakdown(month: Optional[str] = None, db: Session = Depends(get_db)):
+    """
+    Everything the Trends page draws, for one month (YYYY-MM, default the latest) against
+    the one before. A month still running is compared with the same days of the previous one.
+    """
+    debits = db.query(Transaction).filter(
+        Transaction.status != "ignored", Transaction.transaction_type == "debit"
+    ).all()
+
+    months = defaultdict(lambda: {"total": 0, "categories": defaultdict(int), "moved": defaultdict(int), "spends": []})
+    for t in debits:
+        bucket = months[ist_date(t).strftime("%Y-%m")]
+        if is_spend(t):
+            bucket["total"] += spend_paise(t)
+            bucket["categories"][t.category or "Uncategorized"] += spend_paise(t)
+            bucket["spends"].append(t)
+        elif t.category in NON_SPEND_CATEGORIES:
+            bucket["moved"][t.category] += t.amount_paise
+
+    if not months:
+        return {"months": [], "selected": None}
+
+    keys = sorted(months)
+    selected = month if month in months else keys[-1]
+    first = datetime.strptime(selected, "%Y-%m").date()
+    last_day = ((first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).day
+    today = (datetime.utcnow() + IST).date()
+    running = today.strftime("%Y-%m") == selected
+    days = today.day if running else last_day
+    before = (first - timedelta(days=1)).strftime("%Y-%m")
+    previous = before if before in months else None
+
+    def cumulative(key: str, until: int) -> List[float]:
+        per_day = defaultdict(int)
+        for t in months[key]["spends"]:
+            per_day[ist_date(t).day] += spend_paise(t)
+        total, line = 0, []
+        for day in range(1, until + 1):
+            total += per_day[day]
+            line.append(_rupees(total))
+        return line
+
+    now = months[selected]
+    earlier = defaultdict(int)
+    previous_days = []
+    if previous:
+        previous_days = cumulative(previous, (first - timedelta(days=1)).day)
+        for t in months[previous]["spends"]:
+            if not running or ist_date(t).day <= days:
+                earlier[t.category or "Uncategorized"] += spend_paise(t)
+
+    merchants = {}
+    for t in now["spends"]:
+        # The bank's own reference (e.g. BIL*NEFT*...) says more than a blank name
+        name = next((n for n in ((t.merchant_clean or "").strip(), (t.merchant_raw or "").strip())
+                     if n.lower() not in ("", "transaction")), "No merchant name")
+        entry = merchants.setdefault(name.lower(), {"name": name, "paise": 0, "count": 0})
+        entry["paise"] += spend_paise(t)
+        entry["count"] += 1
+
+    return {
+        "selected": selected,
+        "previous": previous,
+        "running": running,
+        "days": days,
+        "days_in_month": last_day,
+        "months": [{
+            "key": key,
+            "total": _rupees(months[key]["total"]),
+            "categories": {c: _rupees(v) for c, v in months[key]["categories"].items()},
+            "moved": {c: _rupees(v) for c, v in months[key]["moved"].items()},
+        } for key in keys],
+        "daily": {"current": cumulative(selected, days), "previous": previous_days},
+        "category_change": sorted(
+            ({"category": c, "current": _rupees(now["categories"].get(c, 0)), "previous": _rupees(earlier.get(c, 0))}
+             for c in set(now["categories"]) | set(earlier)),
+            key=lambda row: (row["category"] == "Uncategorized", -max(row["current"], row["previous"])),
+        ),
+        "merchants": [
+            {"name": m["name"], "amount": _rupees(m["paise"]), "count": m["count"]}
+            for m in sorted(merchants.values(), key=lambda m: -m["paise"])[:8]
+        ],
+    }
