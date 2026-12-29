@@ -60,7 +60,139 @@ function onPeriodChange() {
   const custom = document.getElementById('periodSelect').value === 'custom';
   document.getElementById('customRange').style.display = custom ? 'inline-flex' : 'none';
   loadSummaryStats();
+}
+
+// The transaction list has its own date filter, kept in the address so a reload keeps it
+let txDates = { range: 'month', from: '', to: '' };
+
+function shiftDay(iso, days) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function txDateRange() {
+  const today = istToday();
+  const [y, m] = today.split('-').map(Number);
+  const fyStart = m >= 4 ? y : y - 1; // India's financial year runs April to March
+  switch (txDates.range) {
+    case 'today': return [today, today];
+    case 'yesterday': return [shiftDay(today, -1), shiftDay(today, -1)];
+    case '7d': return [shiftDay(today, -6), today];
+    case '30d': return [shiftDay(today, -29), today];
+    case 'month': return monthRange(0);
+    case 'lastmonth': return monthRange(-1);
+    case 'fy': return [`${fyStart}-04-01`, `${fyStart + 1}-03-31`];
+    case 'custom': return [txDates.from, txDates.to];
+    default: return ['', ''];
+  }
+}
+
+function monthBounds(value) {
+  const [y, m] = value.split('-').map(Number);
+  return [`${value}-01`, new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)];
+}
+
+function readDatesFromHash(query) {
+  const params = new URLSearchParams(query);
+  const from = params.get('from') || '';
+  const to = params.get('to') || '';
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (day.test(from) || day.test(to)) {
+    txDates = { range: 'custom', from: day.test(from) ? from : '', to: day.test(to) ? to : '' };
+  } else if (['today', 'yesterday', '7d', '30d', 'month', 'lastmonth', 'fy', 'all'].includes(params.get('range'))) {
+    txDates = { range: params.get('range'), from: '', to: '' };
+  }
+}
+
+function writeDatesToHash() {
+  const params = new URLSearchParams(txDates.range === 'custom'
+    ? Object.entries({ from: txDates.from, to: txDates.to }).filter(([, v]) => v)
+    : [['range', txDates.range]]);
+  history.replaceState(null, '', `#transactions?${params}`);
+}
+
+function showDateControls() {
+  document.querySelectorAll('#dateChips .chip').forEach(chip => {
+    const on = chip.dataset.range === txDates.range;
+    chip.classList.toggle('selected', on);
+    chip.setAttribute('aria-pressed', on);
+    // On a phone the chips scroll sideways: keep the chosen one in view
+    if (on) chip.parentElement.scrollLeft = chip.offsetLeft - chip.parentElement.offsetLeft - 48;
+  });
+  document.getElementById('datePick').style.display = txDates.range === 'custom' ? 'flex' : 'none';
+  const { from, to } = txDates;
+  document.getElementById('txFrom').value = from;
+  document.getElementById('txTo').value = to;
+  document.getElementById('txDate').value = from && from === to ? from : '';
+  const month = from.slice(0, 7);
+  const wholeMonth = from && monthBounds(month)[0] === from && monthBounds(month)[1] === to;
+  document.getElementById('txMonth').value = wholeMonth ? month : '';
+}
+
+function applyDates() {
+  showDateControls();
+  writeDatesToHash();
   loadFullTransactions();
+}
+
+function setDateRange(range) {
+  // "Pick dates" starts from the dates already on screen
+  const [from, to] = range === 'custom' ? txDateRange() : ['', ''];
+  txDates = { range, from, to };
+  applyDates();
+}
+
+function pickMonth() {
+  const value = document.getElementById('txMonth').value;
+  if (!value) return;
+  const [from, to] = monthBounds(value);
+  txDates = { range: 'custom', from, to };
+  applyDates();
+}
+
+function pickDate() {
+  const value = document.getElementById('txDate').value;
+  txDates = { range: 'custom', from: value, to: value };
+  applyDates();
+}
+
+function pickDates() {
+  let from = document.getElementById('txFrom').value;
+  let to = document.getElementById('txTo').value;
+  if (from && to && from > to) [from, to] = [to, from];
+  txDates = { range: 'custom', from, to };
+  applyDates();
+}
+
+function fillMonthOptions(firstDate) {
+  const select = document.getElementById('txMonth');
+  const months = [];
+  let month = istToday().slice(0, 7);
+  const first = (firstDate || month).slice(0, 7);
+  while (month >= first && months.length < 60) {
+    months.push(month);
+    month = shiftDay(`${month}-01`, -1).slice(0, 7);
+  }
+  if (select.options.length === months.length + 1) return;
+  select.innerHTML = '<option value="">Choose…</option>' + months.map(v =>
+    `<option value="${v}">${new Date(`${v}-01T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' })}</option>`).join('');
+  showDateControls();
+}
+
+// Every account ever seen, so the filter does not depend on the period being looked at
+async function loadAccountOptions() {
+  try {
+    const res = await fetch('/api/v1/transactions/summary');
+    if (!res.ok) return;
+    const { issuer_breakdown: items } = await res.json();
+    const select = document.getElementById('issuerFilter');
+    const current = select.value;
+    select.innerHTML = `<option value="">All accounts</option>` + items.map(i => `<option value="${escapeHtml(i.issuer)}">${escapeHtml(i.issuer)}</option>`).join('');
+    select.value = current;
+  } catch (err) {
+    console.warn('Failed to load accounts:', err);
+  }
 }
 
 let ledgerVersion = null;
@@ -75,7 +207,7 @@ async function refreshIfChanged() {
       loadRecentTransactions();
       loadUnreviewedQueue();
       const hash = window.location.hash;
-      if (hash === '#transactions') loadFullTransactions();
+      if (hash.startsWith('#transactions')) loadFullTransactions();
       if (hash === '#analytics') loadAnalyticsTrends();
     }
     ledgerVersion = version;
@@ -91,6 +223,8 @@ const promptedRepayTxnIds = new Set();
 
 document.addEventListener('DOMContentLoaded', () => {
   initAppTitle();
+  fillMonthOptions();
+  loadAccountOptions();
   loadCategoryCatalog();
   loadSummaryStats();
   checkActiveTripBanner();
@@ -125,7 +259,8 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function handleHashRouting() {
-  const rawHash = (window.location.hash || '#dashboard').replace('#', '').trim();
+  const [rawHash, query] = (window.location.hash || '#dashboard').replace('#', '').trim().split('?');
+  if (rawHash === 'transactions' && query) readDatesFromHash(query);
   const validSections = ['dashboard', 'transactions', 'review', 'budgets', 'analytics', 'upload', 'tags'];
   const targetSection = validSections.includes(rawHash) ? rawHash : 'dashboard';
   showSection(targetSection);
@@ -160,8 +295,8 @@ function showSection(sectionId) {
   };
 
   document.getElementById('pageTitle').textContent = titleMap[sectionId] || 'Overview';
-  // The period only changes the overview and the transaction list
-  document.getElementById('periodBar').style.display = ['dashboard', 'transactions'].includes(sectionId) ? 'flex' : 'none';
+  // This picker is for the overview; the transaction list has its own dates
+  document.getElementById('periodBar').style.display = sectionId === 'dashboard' ? 'flex' : 'none';
 
   sections.forEach(id => {
     const el = document.getElementById(id);
@@ -181,6 +316,8 @@ function showSection(sectionId) {
   if (mobItem) mobItem.classList.add('active');
 
   if (sectionId === 'transactions') {
+    showDateControls();
+    writeDatesToHash();
     loadFullTransactions();
   } else if (sectionId === 'tags') {
     loadTripsAndTags();
@@ -299,14 +436,6 @@ function renderIssuerBreakdown(items) {
     return;
   }
 
-  // Dynamically populate issuer filter dropdown options
-  const issuerSelect = document.getElementById('issuerFilter');
-  if (issuerSelect) {
-    const currentVal = issuerSelect.value;
-    issuerSelect.innerHTML = `<option value="">All accounts</option>` + items.map(i => `<option value="${escapeHtml(i.issuer)}">${escapeHtml(i.issuer)}</option>`).join('');
-    if (currentVal) issuerSelect.value = currentVal;
-  }
-
   container.innerHTML = items.map(iss => {
     const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(iss.amount_inr);
     return `
@@ -323,8 +452,11 @@ function filterByIssuer(issuerName) {
   if (issuerSelect) {
     issuerSelect.value = issuerName;
   }
+  const [from, to] = periodRange();
+  const choice = document.getElementById('periodSelect').value;
+  const range = { this: 'month', last: 'lastmonth', all: 'all' }[choice] || 'custom';
+  txDates = range === 'custom' ? { range, from, to } : { range, from: '', to: '' };
   showSection('transactions');
-  loadFullTransactions();
 }
 
 async function loadRecentTransactions() {
@@ -353,7 +485,9 @@ async function loadRecentTransactions() {
   }
 }
 
+let txRequest = 0;
 async function loadFullTransactions(append = false) {
+  const request = ++txRequest;
   const search = document.getElementById('searchInput').value;
   const category = document.getElementById('categoryFilter').value;
   const issuerSelect = document.getElementById('issuerFilter');
@@ -363,17 +497,16 @@ async function loadFullTransactions(append = false) {
 
   const offset = append === true ? allTxnsCache.length : 0;
   const pageSize = 100;
-  let url = `/api/v1/transactions?limit=${pageSize}&offset=${offset}&${periodQuery()}`;
-  if (search) url += `&search=${encodeURIComponent(search)}`;
-  if (category) url += `&category=${encodeURIComponent(category)}`;
-  if (issuer) url += `&issuer=${encodeURIComponent(issuer)}`;
-  if (tag) url += `&tag=${encodeURIComponent(tag)}`;
-
+  const [from, to] = txDateRange();
+  const filters = new URLSearchParams(Object.entries({ from, to, search, category, issuer, tag }).filter(([, v]) => v));
+  const url = `/api/v1/transactions?limit=${pageSize}&offset=${offset}&${filters}`;
+  if (append !== true) loadTotals(filters, request);
 
   try {
     const res = await fetch(url);
     if (!res.ok) return;
     const page = await res.json();
+    if (request !== txRequest) return; // a newer filter has taken over
     const items = append === true ? allTxnsCache.concat(page) : page;
     allTxnsCache = items || [];
     document.getElementById('loadMoreBtn').style.display = page.length === pageSize ? 'block' : 'none';
@@ -391,6 +524,27 @@ async function loadFullTransactions(append = false) {
     if (mobileList) mobileList.innerHTML = items.map(t => renderMobileTransactionCard(t)).join('');
   } catch (err) {
     console.error('Failed loading full transactions:', err);
+  }
+}
+
+async function loadTotals(filters, request) {
+  try {
+    const res = await fetch(`/api/v1/transactions/totals?${filters}`);
+    if (!res.ok || request !== txRequest) return;
+    const data = await res.json();
+    const money = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(v);
+    const day = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+    const [from, to] = txDateRange();
+    const dates = from && from === to ? day(from)
+      : from && to ? `${day(from)} to ${day(to)}`
+      : from ? `From ${day(from)}` : to ? `Up to ${day(to)}` : 'All dates';
+    document.getElementById('txTotals').innerHTML = `
+      <span>${dates} · ${data.count} transaction${data.count === 1 ? '' : 's'}</span>
+      <span title="Card bills, own-account transfers, investments and cash are not counted">Spent <strong>${money(data.spent_inr)}</strong></span>
+      <span>Received <strong>${money(data.received_inr)}</strong></span>`;
+    fillMonthOptions(data.first_date);
+  } catch (err) {
+    console.warn('Failed to load totals:', err);
   }
 }
 
@@ -1614,8 +1768,8 @@ function filterByTag(tagName) {
   if (select) {
     select.value = tagName;
   }
+  txDates = { range: 'all', from: '', to: '' };
   showSection('transactions');
-  loadFullTransactions();
 }
 
 let currentEditingTagId = null;

@@ -27,6 +27,9 @@ def apply_period(query, start: Optional[date], end: Optional[date]):
 def is_spend(t: Transaction) -> bool:
     return t.transaction_type == "debit" and t.category not in NON_SPEND_CATEGORIES
 
+def is_income(t: Transaction) -> bool:
+    return t.transaction_type == "credit" and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
+
 def spend_paise(t: Transaction) -> int:
     """The user's own share of a split bill, otherwise the whole amount."""
     return t.my_share_paise if (t.is_split and t.my_share_paise is not None) else t.amount_paise

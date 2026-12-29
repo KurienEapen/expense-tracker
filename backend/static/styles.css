@@ -265,6 +265,20 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 .dropzone-icon { width: 32px; height: 32px; color: var(--text-muted); }
 #uploadStatus { font-size: 13px; color: var(--accent-success); }
 
+/* Date filter */
+.date-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.date-chips .chip { white-space: nowrap; }
+.chip.selected, button.chip.selected:hover { background: var(--accent-primary); border-color: var(--accent-primary); color: var(--on-accent); }
+.date-pick { display: flex; flex-wrap: wrap; gap: 10px; }
+.date-pick label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; font-size: 12px; color: var(--text-secondary); }
+.tx-totals {
+  display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 10px 0;
+  border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px; color: var(--text-secondary);
+}
+.tx-totals span:first-child { margin-right: auto; }
+.tx-totals strong { color: var(--text-primary); }
+
 /* Phone navigation */
 .mobile-nav, .mobile-links { display: none; }
 
@@ -399,6 +413,10 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
   .panel { padding: 16px; }
   .summary-value { font-size: 34px; }
   .btn-icon-only { width: 40px; height: 40px; }
+  /* One swipeable row, so the list stays near the top */
+  .date-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .date-chips .chip { flex-shrink: 0; min-height: 40px; }
+  .date-pick label { flex-basis: 130px; }
   .mobile-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; padding: 8px 0; }
   .mobile-nav {
     display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 100;

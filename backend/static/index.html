@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20261229_passbook">
-  <script src="/config.js?v=20261229_passbook"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261229_dates2">
+  <script src="/config.js?v=20261229_dates2"></script>
   <title>Passbook</title>
 </head>
 <body>
@@ -209,6 +209,25 @@
               </select>
             </div>
           </div>
+
+          <div class="date-chips" id="dateChips" role="group" aria-label="Date">
+            <button type="button" class="chip" data-range="today" onclick="setDateRange('today')">Today</button>
+            <button type="button" class="chip" data-range="yesterday" onclick="setDateRange('yesterday')">Yesterday</button>
+            <button type="button" class="chip" data-range="7d" onclick="setDateRange('7d')">Last 7 days</button>
+            <button type="button" class="chip" data-range="30d" onclick="setDateRange('30d')">Last 30 days</button>
+            <button type="button" class="chip" data-range="month" onclick="setDateRange('month')">This month</button>
+            <button type="button" class="chip" data-range="lastmonth" onclick="setDateRange('lastmonth')">Last month</button>
+            <button type="button" class="chip" data-range="fy" onclick="setDateRange('fy')">Financial year</button>
+            <button type="button" class="chip" data-range="all" onclick="setDateRange('all')">All time</button>
+            <button type="button" class="chip" data-range="custom" onclick="setDateRange('custom')">Pick dates</button>
+          </div>
+          <div class="date-pick" id="datePick" style="display:none;">
+            <label>Month <select id="txMonth" class="input-control" onchange="pickMonth()"></select></label>
+            <label>Single date <input type="date" id="txDate" class="input-control" onchange="pickDate()"></label>
+            <label>From <input type="date" id="txFrom" class="input-control" onchange="pickDates()"></label>
+            <label>To <input type="date" id="txTo" class="input-control" onchange="pickDates()"></label>
+          </div>
+          <div class="tx-totals" id="txTotals" aria-live="polite"></div>
 
           <div class="table-container desktop-table-view">
             <table class="data-table">
@@ -701,6 +720,6 @@
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="toast-container"></div>
 
-  <script src="/app.js?v=20261229_passbook2"></script>
+  <script src="/app.js?v=20261229_dates2"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.transaction import Transaction
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES, is_bank_credit
-from app.services.spend import apply_period, ist_date, is_spend, spend_paise
+from app.services.spend import apply_period, ist_date, is_income, is_spend, spend_paise
 
 router = APIRouter()
 
@@ -129,24 +129,19 @@ class SummaryStatsResponse(BaseModel):
     income_inr: float = 0.0
     movements: List[CategoryStat] = []
 
-@router.get("", response_model=List[TransactionResponse])
-def list_transactions(
-    issuer: Optional[str] = Query(None, description="Filter by card issuer, e.g. HDFC, ICICI"),
-    card_last4: Optional[str] = Query(None, description="Filter by card last 4 digits"),
-    transaction_type: Optional[str] = Query(None, description="debit | credit | surcharge_waiver"),
-    category: Optional[str] = Query(None, description="Filter by category"),
-    tag: Optional[str] = Query(None, description="Filter by tag name (e.g. Goa Trip)"),
-    search: Optional[str] = Query(None, description="Search merchant or notes"),
-    needs_review: Optional[bool] = Query(None, description="Filter by needs_review status"),
-    start: Optional[date] = Query(None, alias="from"),
-    end: Optional[date] = Query(None, alias="to"),
-    limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db)
+def filtered_transactions(
+    db: Session,
+    issuer: Optional[str] = None,
+    card_last4: Optional[str] = None,
+    transaction_type: Optional[str] = None,
+    category: Optional[str] = None,
+    tag: Optional[str] = None,
+    search: Optional[str] = None,
+    needs_review: Optional[bool] = None,
+    start: Optional[date] = None,
+    end: Optional[date] = None,
 ):
-    """
-    Lists parsed transactions with optional filtering and pagination.
-    """
+    """The query behind both the transaction list and its totals, so the two cannot disagree."""
     from app.models.tag import Tag
     query = apply_period(db.query(Transaction).filter(Transaction.status != "ignored"), start, end)
     if issuer:
@@ -172,9 +167,55 @@ def list_transactions(
             (Transaction.notes.ilike(s))
         )
 
+    return query
+
+
+@router.get("", response_model=List[TransactionResponse])
+def list_transactions(
+    issuer: Optional[str] = Query(None, description="Filter by card issuer, e.g. HDFC, ICICI"),
+    card_last4: Optional[str] = Query(None, description="Filter by card last 4 digits"),
+    transaction_type: Optional[str] = Query(None, description="debit | credit | surcharge_waiver"),
+    category: Optional[str] = Query(None, description="Filter by category"),
+    tag: Optional[str] = Query(None, description="Filter by tag name (e.g. Goa Trip)"),
+    search: Optional[str] = Query(None, description="Search merchant or notes"),
+    needs_review: Optional[bool] = Query(None, description="Filter by needs_review status"),
+    start: Optional[date] = Query(None, alias="from"),
+    end: Optional[date] = Query(None, alias="to"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db)
+):
+    """
+    Lists parsed transactions with optional filtering and pagination.
+    """
+    query = filtered_transactions(db, issuer, card_last4, transaction_type, category, tag,
+                                  search, needs_review, start, end)
     query = query.order_by(Transaction.transacted_at_utc.desc())
     items = query.offset(offset).limit(limit).all()
     return [TransactionResponse.from_orm_model(t) for t in items]
+
+@router.get("/totals")
+def get_filtered_totals(
+    issuer: Optional[str] = Query(None),
+    category: Optional[str] = Query(None),
+    tag: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    start: Optional[date] = Query(None, alias="from"),
+    end: Optional[date] = Query(None, alias="to"),
+    db: Session = Depends(get_db)
+):
+    """Totals over everything the list filters match, not just the page on screen."""
+    items = filtered_transactions(db, issuer=issuer, category=category, tag=tag,
+                                  search=search, start=start, end=end).all()
+    first = db.query(Transaction).filter(Transaction.status != "ignored") \
+        .order_by(Transaction.transacted_at_utc.asc()).first()
+    return {
+        "count": len(items),
+        "spent_inr": round(sum(spend_paise(t) for t in items if is_spend(t)) / 100.0, 2),
+        "received_inr": round(sum(t.amount_paise for t in items if is_income(t)) / 100.0, 2),
+        "first_date": ist_date(first).isoformat() if first else None,
+    }
+
 
 @router.get("/version")
 def get_ledger_version(db: Session = Depends(get_db)):
@@ -206,10 +247,7 @@ def get_summary_stats(
     spend = [t for t in all_txns if is_spend(t)]
 
     total_spend_inr = round(sum(spend_paise(t) for t in spend) / 100.0, 2)
-    income_inr = round(sum(
-        t.amount_paise for t in all_txns
-        if t.transaction_type == "credit" and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
-    ) / 100.0, 2)
+    income_inr = round(sum(t.amount_paise for t in all_txns if is_income(t)) / 100.0, 2)
     # Money owed back and open questions are not tied to the period on screen
     reimbursable_paise = sum((t.reimbursable_paise or 0) for t in every_txn if t.transaction_type == "debit")
     repaid_paise = sum(

@@ -150,3 +150,14 @@ def test_card_payment_receipts_are_not_income(db, sender, body):
 def test_upi_debit_without_a_currency_sign_is_spending(db):
     t = ingest(db, "Dear UPI user A/C X1111 debited by 40.00 on date 05Dec26 trf to SAMPLE TRUST Refno 600000000041 If not u? call-18000000", sender="AD-SBIUPI-S")
     assert (t.amount_paise, t.transaction_type, t.merchant_clean, t.card_last4) == (4000, "debit", "Sample Trust", "1111")
+
+def test_list_totals_follow_the_date_and_search_filters(client, db):
+    ingest(db, "ICICI Bank Acct XX111 debited for Rs 75.00 on 10-Dec-26; SOMEONE ELSE credited. UPI:600000000021.")
+    ingest(db, "ICICI Bank Acct XX111 debited for Rs 700.00 on 10-Dec-26; CRED credited. UPI:600000000022.")
+    ingest(db, "ICICI Bank Acct XX111 debited for Rs 40.00 on 09-Dec-26; OTHER PLACE credited. UPI:600000000023.",
+           received=datetime(2026, 12, 9, 12, 0, 0))
+    day = client.get("/api/v1/transactions/totals?from=2026-12-10&to=2026-12-10").json()
+    # the card bill is listed but is not spending
+    assert (day["count"], day["spent_inr"], day["first_date"]) == (2, 75.0, "2026-12-09")
+    found = client.get("/api/v1/transactions/totals?search=other+place").json()
+    assert (found["count"], found["spent_inr"]) == (1, 40.0)
