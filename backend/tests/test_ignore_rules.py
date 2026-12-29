@@ -4,7 +4,6 @@ from app.models.transaction import Transaction
 from app.categorizer.ignore_service import (
     dismiss_as_non_transactional,
     get_active_ignore_rules,
-    delete_ignore_rule,
     check_if_message_ignored
 )
 
@@ -37,26 +36,10 @@ def test_dismiss_non_transactional_flow(db):
     db.add(txn)
     db.commit()
 
-    # 2. Dismiss as non-transactional
-    dismissed_txn, rule, cascaded = dismiss_as_non_transactional(db, txn.id)
-    assert dismissed_txn is not None
-    assert dismissed_txn.status == "ignored"
-    assert dismissed_txn.needs_review is False
-    assert dismissed_txn.category == "Non-Expense"
-    assert rule is not None
-    assert "voucher" in rule.pattern
-    assert rule.sender_filter == "HDFCBK"
-
-    # 3. Verify rule is active and blocks future incoming SMS
-    matched_rule = check_if_message_ignored(
-        db,
-        "Congrats! You won Rs.1000 voucher on card.",
-        sender="HDFCBK-T"
-    )
-    assert matched_rule is not None
-    assert matched_rule.id == rule.id
-
-    # 4. Delete rule
-    success = delete_ignore_rule(db, rule.id)
-    assert success is True
-    assert len(get_active_ignore_rules(db)) == 0
+    # 2. Dismiss as non-transactional: only this entry goes, no rule is created
+    dismissed = dismiss_as_non_transactional(db, txn.id)
+    assert dismissed.status == "ignored"
+    assert dismissed.needs_review is False
+    assert dismissed.category == "Non-Expense"
+    assert get_active_ignore_rules(db) == []
+    assert check_if_message_ignored(db, "You've won Rs.1000 voucher on card.", sender="HDFCBK-T") is None

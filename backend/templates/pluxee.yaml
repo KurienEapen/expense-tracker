@@ -4,7 +4,7 @@
   senders: ["PLUXEE"]
   transaction_type: debit
   regex: >-
-    (?i)(?:Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+spent\s+from\s+Pluxee\s*(?:[A-Za-z]+)?\s*wallet(?:,\s*card\s+no\.(?:\s*xx)?(\d{4})?)?\s+on\s+(\d{1,2}-\d{1,2}-\d{4}\s+\d{1,2}:\d{2}:\d{2})\s+at\s+([^.]+?)(?:\s*\.|\s+Avl)
+    (?i)(?:Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+spent\s+from\s+Pluxee\s*(?:[A-Za-z]+)?\s*wallet(?:,\s*card\s+no\.(?:\s*xx)?(\d{4})?)?\s+on\s+(\d{1,2}-\d{1,2}-\d{4}\s+\d{1,2}:\d{1,2}:\d{1,2})\s+at\s+([^.]+?)(?:\s*\.|\s+Avl)
   groups:
     amount: 1
     card_last4: 2

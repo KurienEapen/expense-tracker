@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from app.schemas.ingest import IngestPayload, IngestResponse
 from app.core.security import compute_idempotency_key
 from app.core.config import settings
+from app.categorizer.money_movement import NON_SPEND_CATEGORIES, is_bank_credit
 from app.parser.dedup import find_recapture
 from app.parser.reparse import reparse_raw_message
 
@@ -89,7 +90,7 @@ def ingest_message(
     if txn and txn.transaction_type == "debit" and txn.amount_paise:
         amt_inr = txn.amount_paise / 100.0
         cat_lower = (txn.category or "").lower()
-        non_splittable = ['transfers', 'rewards & cashback', 'loans', 'loan']
+        non_splittable = ['transfer', 'rewards & cashback', 'loan', 'card bill', 'investment', 'cash']
         if not any(k in cat_lower for k in non_splittable):
             if any(k in cat_lower for k in ['food', 'dining', 'restaurant', 'cafe']) and amt_inr >= 350:
                 is_split_candidate = True
@@ -103,7 +104,8 @@ def ingest_message(
     # Calculate whether this inbound transfer is an eligible candidate for repayment
     is_repayment_candidate = False
     counterparty = None
-    if txn and (txn.transaction_type == "credit" or (txn.category and "transfer" in txn.category.lower())):
+    if txn and txn.category not in NON_SPEND_CATEGORIES and not is_bank_credit(raw_message.body, txn.transaction_type) and (
+            txn.transaction_type == "credit" or (txn.category and "transfer" in txn.category.lower())):
         from app.parser.normalizer import extract_counterparty, is_self_account_transfer
         cp = extract_counterparty(raw_message.body) or txn.merchant_clean
         if cp and not is_self_account_transfer(cp, raw_message.body):
@@ -114,11 +116,20 @@ def ingest_message(
                 txn.merchant_clean = cp
             db.commit()
 
+    # Ask about a new merchant once: while one question is open, stay quiet about the rest
+    ask = txn.needs_review if txn else False
+    if ask and txn.merchant_clean and not is_repayment_candidate:
+        ask = not db.query(Transaction).filter(
+            Transaction.id != txn.id,
+            Transaction.needs_review == True,
+            Transaction.merchant_clean == txn.merchant_clean,
+        ).first()
+
     return IngestResponse(
         status="stored",
         raw_id=raw_message.id,
         parsed_transaction_id=txn.id if txn else None,
-        needs_review=txn.needs_review if txn else False,
+        needs_review=ask,
         is_split_candidate=is_split_candidate,
         is_repayment_candidate=is_repayment_candidate,
         counterparty=counterparty,

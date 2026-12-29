@@ -15,6 +15,15 @@ KNOWN_PACKAGE_SENDERS = {
     "com.google.android.apps.nbu.paisa.user": "GPAY",
     "com.phonepe.app": "PHONEPE",
     "net.one97.paytm": "PAYTM",
+    "com.csam.icici.bank.imobile": "ICICIB",
+    "com.axis.mobile": "AXISBK",
+    "in.hsbc.hsbcindia": "HSBCIN",
+    "com.hdfcbank.payzapp": "HDFCBK",
+    "money.jupiter": "JUPITR",
+    "com.sbi.lotusintouch": "SBIBNK",
+    "com.dreamplug.androidapp": "CRED",
+    "com.creditcard.onecard": "ONECRD",
+    "in.org.npci.upiapp": "BHIM",
 }
 
 def normalize_sender(sender: str) -> str:
@@ -123,6 +132,13 @@ def clean_merchant(merchant: Optional[str]) -> Optional[str]:
         return None
     
     m = merchant.strip()
+
+    # ICICI "Info" codes: keep the party name, drop routing codes and references
+    if re.match(r"(?i)(?:BIL|NFS|TRFR)\b", m):
+        return None
+    if re.match(r"(?i)ACH\*", m):
+        m = m[4:].split("*")[0]
+    m = re.sub(r"(?i)^NEFT-[A-Z0-9]+-", "", m)
 
     # Strip gateway prefixes like raz* or payu*
     m = re.sub(r"^(?:raz\*|payu\*|billdesk\*|ccavenue\*|paytm\*)\s*", "", m, flags=re.IGNORECASE)

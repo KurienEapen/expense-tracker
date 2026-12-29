@@ -15,6 +15,8 @@ import com.expensetracker.companion.data.security.CryptoUtils
 import com.expensetracker.companion.receiver.CategoryActionReceiver
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,9 +30,10 @@ class OutboxWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val synced = syncOutboxDirect(applicationContext)
+        syncOutboxDirect(applicationContext)
         val remaining = AppDatabase.getDatabase(applicationContext).outboxDao().getPendingCount()
-        return if (remaining > 0 && synced == 0) {
+        // Anything left over (including after a partly successful run) is tried again
+        return if (remaining > 0 && runAttemptCount < 20) {
             Result.retry()
         } else {
             Result.success()
@@ -42,7 +45,12 @@ class OutboxWorker(
         private const val UNIQUE_WORK_NAME = "expense_outbox_sync_work"
         private const val CHANNEL_ID = "expense_ambiguity_channel"
 
-        suspend fun syncOutboxDirect(context: Context): Int {
+        // The periodic, on-capture and manual syncs must not send the same rows at once
+        private val syncLock = Mutex()
+
+        suspend fun syncOutboxDirect(context: Context): Int = syncLock.withLock { syncOnce(context) }
+
+        private suspend fun syncOnce(context: Context): Int {
             val db = AppDatabase.getDatabase(context)
             val prefs = PreferencesManager(context)
             val httpClient = OkHttpClient.Builder()
@@ -51,17 +59,13 @@ class OutboxWorker(
                 .build()
 
             var totalSynced = 0
-            while (true) {
-                val pendingItems = db.outboxDao().getPending(limit = 50)
-                if (pendingItems.isEmpty()) {
-                    break
-                }
+            // One pass over the queue, so a message the server rejects cannot block the rest
+            val pendingItems = db.outboxDao().getPending(limit = 2000)
 
                 val serverUrl = prefs.serverUrl.trim().trimEnd('/')
                 val deviceId = prefs.deviceId.trim()
                 val deviceSecret = prefs.deviceSecret.trim()
 
-                var batchSuccessCount = 0
                 for (item in pendingItems) {
                     val jsonPayload = JsonObject().apply {
                         addProperty("idempotency_key", item.idempotencyKey)
@@ -110,7 +114,7 @@ class OutboxWorker(
                             if (response.isSuccessful) {
                                 val respBodyStr = response.body?.string()
                                 db.outboxDao().deleteById(item.id)
-                                batchSuccessCount++
+                                prefs.lastSyncAtMs = System.currentTimeMillis()
                                 totalSynced++
                                 Log.d(TAG, "Synced message ${item.id} (status: ${response.code})")
 
@@ -136,7 +140,7 @@ class OutboxWorker(
                                                 amountInr = amountInr
                                             )
                                         } else {
-                                            val shouldNotify = (needsReview || isSplitCandidate || (amountInr != null && amountInr >= 500.0))
+                                            val shouldNotify = needsReview || isSplitCandidate
                                             if (shouldNotify && txnId > 0 && amountInr != null) {
                                                 showExpenseNotification(
                                                     context = context,
@@ -157,21 +161,19 @@ class OutboxWorker(
                             } else if (response.code == 401 || response.code == 403) {
                                 Log.e(TAG, "Authentication failed with server: ${response.code} ${response.message}")
                                 return totalSynced
+                            } else if (response.code == 400 || response.code == 413 || response.code == 422) {
+                                Log.w(TAG, "Server rejected message ${item.id} (${response.code}), moving on")
                             } else {
                                 Log.w(TAG, "Server returned error: ${response.code}")
                                 return totalSynced
                             }
+                            Unit
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Network exception syncing outbox: ${e.message}")
                         return totalSynced
                     }
                 }
-
-                if (batchSuccessCount == 0) {
-                    break
-                }
-            }
             return totalSynced
         }
 

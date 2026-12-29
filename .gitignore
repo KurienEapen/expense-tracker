@@ -27,3 +27,6 @@ android/.idea/
 scratch/
 *.png
 
+
+# The user's own name spellings and account digits
+backend/own_accounts.json

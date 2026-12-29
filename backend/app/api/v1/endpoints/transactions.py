@@ -1,3 +1,5 @@
+import hashlib
+from datetime import date, timezone
 from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.transaction import Transaction
+from app.categorizer.money_movement import NON_SPEND_CATEGORIES, is_bank_credit
+from app.services.spend import apply_period, ist_date, is_spend, spend_paise
 
 router = APIRouter()
 
@@ -55,7 +59,8 @@ class TransactionResponse(BaseModel):
         is_self = is_self_account_transfer(counterparty, raw_body_text)
         is_repay_cand = False
         cat_lower = (t.category or "").lower()
-        if (t.transaction_type == "credit" or "transfer" in cat_lower) and "repayment" not in cat_lower:
+        if (t.category not in NON_SPEND_CATEGORIES and not is_bank_credit(raw_body_text, t.transaction_type) and (t.transaction_type == "credit" or "transfer" in cat_lower)
+                and "repayment" not in cat_lower):
             if counterparty and not is_self and t.review_source != "user_dismissed_repayment":
                 is_repay_cand = True
 
@@ -75,7 +80,7 @@ class TransactionResponse(BaseModel):
             merchant_raw=t.merchant_raw or counterparty,
             merchant_clean=t.merchant_clean or counterparty,
             category=t.category,
-            transacted_at_utc=t.transacted_at_utc,
+            transacted_at_utc=t.transacted_at_utc.replace(tzinfo=timezone.utc),
             parsed_by_template_id=t.parsed_by_template_id,
             parser_confidence=t.parser_confidence,
             status=t.status,
@@ -121,6 +126,8 @@ class SummaryStatsResponse(BaseModel):
     category_breakdown: List[CategoryStat]
     issuer_breakdown: List[IssuerStat]
     daily_trends: List[DailyTrendStat]
+    income_inr: float = 0.0
+    movements: List[CategoryStat] = []
 
 @router.get("", response_model=List[TransactionResponse])
 def list_transactions(
@@ -131,6 +138,8 @@ def list_transactions(
     tag: Optional[str] = Query(None, description="Filter by tag name (e.g. Goa Trip)"),
     search: Optional[str] = Query(None, description="Search merchant or notes"),
     needs_review: Optional[bool] = Query(None, description="Filter by needs_review status"),
+    start: Optional[date] = Query(None, alias="from"),
+    end: Optional[date] = Query(None, alias="to"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db)
@@ -139,7 +148,7 @@ def list_transactions(
     Lists parsed transactions with optional filtering and pagination.
     """
     from app.models.tag import Tag
-    query = db.query(Transaction).filter(Transaction.status != "ignored")
+    query = apply_period(db.query(Transaction).filter(Transaction.status != "ignored"), start, end)
     if issuer:
         query = query.filter(Transaction.issuer.ilike(f"%{issuer}%"))
     if card_last4:
@@ -167,9 +176,22 @@ def list_transactions(
     items = query.offset(offset).limit(limit).all()
     return [TransactionResponse.from_orm_model(t) for t in items]
 
+@router.get("/version")
+def get_ledger_version(db: Session = Depends(get_db)):
+    """A value that changes whenever the ledger does, so an open dashboard can refresh."""
+    rows = db.query(
+        Transaction.id, Transaction.amount_paise, Transaction.category, Transaction.status,
+        Transaction.needs_review, Transaction.is_split, Transaction.notes
+    ).order_by(Transaction.id).all()
+    return {"version": hashlib.sha256(repr([tuple(r) for r in rows]).encode()).hexdigest()[:16]}
+
 @router.get("/summary", response_model=SummaryStatsResponse)
 @router.get("/stats/summary", response_model=SummaryStatsResponse)
-def get_summary_stats(db: Session = Depends(get_db)):
+def get_summary_stats(
+    start: Optional[date] = Query(None, alias="from"),
+    end: Optional[date] = Query(None, alias="to"),
+    db: Session = Depends(get_db)
+):
     """
     Returns high-density financial metrics, category breakdown, issuer breakdown, and trends.
     """
@@ -177,35 +199,41 @@ def get_summary_stats(db: Session = Depends(get_db)):
     from sqlalchemy import func
     from collections import defaultdict
 
-    all_txns = db.query(Transaction).filter(Transaction.status != "ignored").all()
-    
-    # Calculate net personal spend (my share) & total reimbursable group receivables
-    total_personal_paise = sum(
-        (t.my_share_paise if (t.is_split and t.my_share_paise is not None) else t.amount_paise)
-        for t in all_txns if t.transaction_type == "debit"
-    )
-    reimbursable_paise = sum(
-        (t.reimbursable_paise or 0)
-        for t in all_txns if t.transaction_type == "debit"
-    )
-    repaid_paise = sum(
+    every_txn = db.query(Transaction).filter(Transaction.status != "ignored").all()
+    all_txns = apply_period(
+        db.query(Transaction).filter(Transaction.status != "ignored"), start, end
+    ).order_by(Transaction.transacted_at_utc.asc()).all()
+    spend = [t for t in all_txns if is_spend(t)]
+
+    total_spend_inr = round(sum(spend_paise(t) for t in spend) / 100.0, 2)
+    income_inr = round(sum(
         t.amount_paise for t in all_txns
+        if t.transaction_type == "credit" and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
+    ) / 100.0, 2)
+    # Money owed back and open questions are not tied to the period on screen
+    reimbursable_paise = sum((t.reimbursable_paise or 0) for t in every_txn if t.transaction_type == "debit")
+    repaid_paise = sum(
+        t.amount_paise for t in every_txn
         if t.transaction_type == "credit" and (t.category in ["Repayments", "Repayment"])
     )
-
-    total_spend_inr = round(total_personal_paise / 100.0, 2)
     net_receivables_inr = max(0.0, round((reimbursable_paise - repaid_paise) / 100.0, 2))
-    unreviewed_count = sum(1 for t in all_txns if t.needs_review)
+    unreviewed_count = sum(1 for t in every_txn if t.needs_review)
+
+    movements = []
+    for name in NON_SPEND_CATEGORIES:
+        out = [t for t in all_txns if t.category == name and t.transaction_type == "debit"]
+        if out:
+            movements.append(CategoryStat(
+                category=name, amount_inr=round(sum(t.amount_paise for t in out) / 100.0, 2),
+                percentage=0.0, count=len(out)))
 
     # Category breakdown
     cat_amounts = defaultdict(float)
     cat_counts = defaultdict(int)
-    for t in all_txns:
-        if t.transaction_type == "debit":
-            cat_name = t.category or "Uncategorized"
-            my_share = (t.my_share_paise / 100.0) if (t.is_split and t.my_share_paise is not None) else (t.amount_paise / 100.0)
-            cat_amounts[cat_name] += my_share
-            cat_counts[cat_name] += 1
+    for t in spend:
+        cat_name = t.category or "Uncategorized"
+        cat_amounts[cat_name] += spend_paise(t) / 100.0
+        cat_counts[cat_name] += 1
 
     category_breakdown = []
     for cat_name, amt in sorted(cat_amounts.items(), key=lambda x: x[1], reverse=True):
@@ -220,12 +248,10 @@ def get_summary_stats(db: Session = Depends(get_db)):
     # Issuer breakdown
     iss_amounts = defaultdict(float)
     iss_counts = defaultdict(int)
-    for t in all_txns:
-        if t.transaction_type == "debit":
-            iss_name = t.issuer or "Other"
-            my_share = (t.my_share_paise / 100.0) if (t.is_split and t.my_share_paise is not None) else (t.amount_paise / 100.0)
-            iss_amounts[iss_name] += my_share
-            iss_counts[iss_name] += 1
+    for t in spend:
+        iss_name = t.issuer or "Other"
+        iss_amounts[iss_name] += spend_paise(t) / 100.0
+        iss_counts[iss_name] += 1
 
     issuer_breakdown = []
     for iss_name, amt in sorted(iss_amounts.items(), key=lambda x: x[1], reverse=True):
@@ -237,11 +263,8 @@ def get_summary_stats(db: Session = Depends(get_db)):
 
     # Daily trends (last 30 days)
     daily_amounts = defaultdict(float)
-    for t in all_txns:
-        if t.transaction_type == "debit" and t.transacted_at_utc:
-            d_str = t.transacted_at_utc.strftime("%b %d")
-            my_share = (t.my_share_paise / 100.0) if (t.is_split and t.my_share_paise is not None) else (t.amount_paise / 100.0)
-            daily_amounts[d_str] += my_share
+    for t in spend:
+        daily_amounts[ist_date(t).strftime("%b %d")] += spend_paise(t) / 100.0
 
     daily_trends = [
         DailyTrendStat(date=d, amount_inr=round(a, 2))
@@ -256,7 +279,9 @@ def get_summary_stats(db: Session = Depends(get_db)):
         unreviewed_count=unreviewed_count,
         category_breakdown=category_breakdown,
         issuer_breakdown=issuer_breakdown,
-        daily_trends=daily_trends
+        daily_trends=daily_trends,
+        income_inr=income_inr,
+        movements=movements
     )
 
 @router.get("/export/csv")

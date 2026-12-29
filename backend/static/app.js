@@ -33,6 +33,57 @@ function getTagSvg(iconKey, size = 13) {
   return svg.replace(/width="\d+" height="\d+"/, `width="${size}" height="${size}"`);
 }
 
+// Calendar days are always India's, whatever zone the browser is in
+const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
+function monthRange(offset) {
+  const [y, m] = istToday().split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + offset, 1));
+  const last = new Date(Date.UTC(y, m + offset, 0));
+  return [first.toISOString().slice(0, 10), last.toISOString().slice(0, 10)];
+}
+
+function periodRange() {
+  const choice = document.getElementById('periodSelect').value;
+  if (choice === 'this') return monthRange(0);
+  if (choice === 'last') return monthRange(-1);
+  if (choice === 'custom') return [document.getElementById('periodFrom').value, document.getElementById('periodTo').value];
+  return ['', ''];
+}
+
+function periodQuery() {
+  const [from, to] = periodRange();
+  return new URLSearchParams(Object.entries({ from, to }).filter(([, v]) => v)).toString();
+}
+
+function onPeriodChange() {
+  const custom = document.getElementById('periodSelect').value === 'custom';
+  document.getElementById('customRange').style.display = custom ? 'inline-flex' : 'none';
+  loadSummaryStats();
+  loadFullTransactions();
+}
+
+let ledgerVersion = null;
+async function refreshIfChanged() {
+  if (document.hidden) return;
+  try {
+    const res = await fetch('/api/v1/transactions/version');
+    if (!res.ok) return;
+    const { version } = await res.json();
+    if (ledgerVersion && version !== ledgerVersion) {
+      loadSummaryStats();
+      loadRecentTransactions();
+      loadUnreviewedQueue();
+      const hash = window.location.hash;
+      if (hash === '#transactions') loadFullTransactions();
+      if (hash === '#analytics') loadAnalyticsTrends();
+    }
+    ledgerVersion = version;
+  } catch (err) {
+    console.warn('Refresh check failed:', err);
+  }
+}
+
 let recentTxnsCache = [];
 let allTxnsCache = [];
 let unreviewedCache = [];
@@ -50,6 +101,9 @@ document.addEventListener('DOMContentLoaded', () => {
   setupDragAndDrop();
 
   handleHashRouting();
+  refreshIfChanged();
+  setInterval(refreshIfChanged, 10000);
+  document.addEventListener('visibilitychange', refreshIfChanged);
   window.addEventListener('hashchange', handleHashRouting);
 
   // Non-modal Popover & Panel dismissal handlers
@@ -142,10 +196,7 @@ function showSection(sectionId) {
 
 async function loadSummaryStats() {
   try {
-    let res = await fetch('/api/v1/transactions/summary');
-    if (!res.ok) {
-      res = await fetch('/api/v1/transactions/stats/summary');
-    }
+    const res = await fetch(`/api/v1/transactions/summary?${periodQuery()}`);
     if (!res.ok) {
       console.warn('Failed to fetch summary stats, status:', res.status);
       return;
@@ -162,18 +213,28 @@ async function loadSummaryStats() {
     const totalFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(data.total_spend_inr);
     document.getElementById('valTotalSpend').textContent = totalFormatted;
 
-    // Budget Progress (Default 1.8L)
-    const budgetTotal = (window.APP_CONFIG && window.APP_CONFIG.DEFAULT_BUDGET_INR) ? window.APP_CONFIG.DEFAULT_BUDGET_INR : 180000;
-    const remaining = Math.max(0, budgetTotal - data.total_spend_inr);
-    const pct = Math.min(100, (data.total_spend_inr / budgetTotal) * 100);
+    const money = (v, digits = 0) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: digits }).format(v);
+    const choice = document.getElementById('periodSelect').value;
+    const label = document.getElementById('periodSelect').selectedOptions[0].textContent;
+    document.getElementById('spendLabel').textContent = `Total Spent (${label})`;
 
-    const remainingFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(remaining);
-    const spentFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(data.total_spend_inr);
-    const budgetFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(budgetTotal);
+    // The budget is monthly, so it only means something for one month
+    if (choice === 'this' || choice === 'last') {
+      const budgetTotal = (window.APP_CONFIG && window.APP_CONFIG.DEFAULT_BUDGET_INR) ? window.APP_CONFIG.DEFAULT_BUDGET_INR : 180000;
+      const left = budgetTotal - data.total_spend_inr;
+      document.getElementById('valBudgetRemaining').textContent = left >= 0 ? `${money(left)} left` : `${money(-left)} over`;
+      document.getElementById('valBudgetLabel').textContent = `${money(data.total_spend_inr)} / ${money(budgetTotal)}`;
+      document.getElementById('progressBudgetFill').style.width = `${Math.min(100, (data.total_spend_inr / budgetTotal) * 100)}%`;
+    } else {
+      document.getElementById('valBudgetRemaining').textContent = '—';
+      document.getElementById('valBudgetLabel').textContent = 'Pick a month';
+      document.getElementById('progressBudgetFill').style.width = '0%';
+    }
 
-    document.getElementById('valBudgetRemaining').textContent = `${remainingFormatted} left`;
-    document.getElementById('valBudgetLabel').textContent = `${spentFormatted} / ${budgetFormatted}`;
-    document.getElementById('progressBudgetFill').style.width = `${pct}%`;
+    const rows = (data.movements || []).map(m => [`${m.category} (${m.count})`, m.amount_inr]);
+    rows.push(['Money received', data.income_inr]);
+    document.getElementById('movementList').innerHTML = rows.map(([name, amount]) =>
+      `<div style="display:flex; justify-content:space-between;"><span>${escapeHtml(name)}</span><span>${money(amount, 2)}</span></div>`).join('');
 
     // Net Receivables
     const recFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(data.net_receivables_inr || 0);
@@ -299,7 +360,7 @@ async function loadRecentTransactions() {
   }
 }
 
-async function loadFullTransactions() {
+async function loadFullTransactions(append = false) {
   const search = document.getElementById('searchInput').value;
   const category = document.getElementById('categoryFilter').value;
   const issuerSelect = document.getElementById('issuerFilter');
@@ -307,7 +368,9 @@ async function loadFullTransactions() {
   const tagSelect = document.getElementById('tagFilter');
   const tag = tagSelect ? tagSelect.value : '';
 
-  let url = `/api/v1/transactions?limit=200`;
+  const offset = append === true ? allTxnsCache.length : 0;
+  const pageSize = 100;
+  let url = `/api/v1/transactions?limit=${pageSize}&offset=${offset}&${periodQuery()}`;
   if (search) url += `&search=${encodeURIComponent(search)}`;
   if (category) url += `&category=${encodeURIComponent(category)}`;
   if (issuer) url += `&issuer=${encodeURIComponent(issuer)}`;
@@ -317,8 +380,10 @@ async function loadFullTransactions() {
   try {
     const res = await fetch(url);
     if (!res.ok) return;
-    const items = await res.json();
+    const page = await res.json();
+    const items = append === true ? allTxnsCache.concat(page) : page;
     allTxnsCache = items || [];
+    document.getElementById('loadMoreBtn').style.display = page.length === pageSize ? 'block' : 'none';
 
     const tbody = document.getElementById('fullTransactionsTable');
     const mobileList = document.getElementById('fullTransactionsMobile');
@@ -339,7 +404,7 @@ async function loadFullTransactions() {
 function renderTransactionRow(t, showAction) {
   const merchant = t.merchant_clean || t.merchant_raw || 'Transaction';
   const totalAmountFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr);
-  const dateFormatted = t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const dateFormatted = t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' }) : '';
   const categoryStr = t.category || 'Uncategorized';
   const issuerStr = t.issuer || 'Bank';
 
@@ -473,7 +538,7 @@ function renderTransactionRow(t, showAction) {
 function renderMobileTransactionCard(t) {
   const merchant = t.merchant_clean || t.merchant_raw || 'Transaction';
   const amountFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr);
-  const dateFormatted = t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : '';
+  const dateFormatted = t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' }) : '';
   const categoryStr = t.category || 'Uncategorized';
   const issuerStr = t.issuer || 'Bank';
 
@@ -592,7 +657,7 @@ function renderMobileTransactionCard(t) {
 
 async function loadUnreviewedQueue() {
   try {
-    const res = await fetch('/api/v1/categories/unreviewed');
+    const res = await fetch('/api/v1/categories/unreviewed?limit=500');
     if (!res.ok) return;
     const items = await res.json();
     unreviewedCache = items || [];
@@ -613,7 +678,15 @@ async function loadUnreviewedQueue() {
       return;
     }
 
-    container.innerHTML = items.map(t => {
+    // One question per merchant: answering it settles that merchant's other entries too
+    const perMerchant = new Map();
+    items.forEach(t => {
+      const key = (t.merchant_clean || '').toLowerCase() || `#${t.id}`;
+      if (!perMerchant.has(key)) perMerchant.set(key, { txn: t, more: 0 });
+      else perMerchant.get(key).more += 1;
+    });
+
+    container.innerHTML = [...perMerchant.values()].map(({ txn: t, more }) => {
       const merchant = t.merchant_clean || t.merchant_raw || 'Unknown Merchant';
       const amountFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr);
       const rawText = t.raw_body ? t.raw_body : '';
@@ -628,7 +701,7 @@ async function loadUnreviewedQueue() {
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <div>
               <div style="font-weight:700; font-size:16px; color:var(--text-primary);">${escapeHtml(merchant)}</div>
-              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${escapeHtml(t.issuer)} • ${t.card_type}</div>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${escapeHtml(t.issuer)} • ${t.card_type}${more ? ` • +${more} more from this merchant` : ''}</div>
               ${splitNotice}
             </div>
             <div style="display:flex; align-items:center; gap:12px;">
@@ -718,7 +791,7 @@ async function dismissUnreviewed(txnId) {
 }
 
 async function dismissTxnDirect(txnId) {
-  if (!confirm("Dismiss this item as non-transactional? An ignore rule will be learned.")) return;
+  if (!confirm("Remove this one entry as not an expense?")) return;
   try {
     const res = await fetch(`/api/v1/categories/${txnId}/dismiss-non-transactional`, {
       method: 'POST'
@@ -1326,8 +1399,8 @@ async function checkActiveTripBanner() {
       const nameEl = document.getElementById('activeTripName');
       if (nameEl) nameEl.textContent = currentActiveTrip.name;
       
-      const startStr = currentActiveTrip.start_date ? new Date(currentActiveTrip.start_date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : '';
-      const endStr = currentActiveTrip.end_date ? new Date(currentActiveTrip.end_date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+      const startStr = currentActiveTrip.start_date ? new Date(currentActiveTrip.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' }) : '';
+      const endStr = currentActiveTrip.end_date ? new Date(currentActiveTrip.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' }) : '';
       const totalSpendFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(currentActiveTrip.total_spend_inr || 0);
 
       const datesEl = document.getElementById('activeTripDates');
@@ -1417,8 +1490,8 @@ function renderTagTableRow(tag) {
   // Date window
   let windowHtml = '<span style="font-size:12px; color:var(--text-muted);">Standard Tag</span>';
   if (tag.start_date && tag.end_date) {
-    const startStr = new Date(tag.start_date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-    const endStr = new Date(tag.end_date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' });
+    const startStr = new Date(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+    const endStr = new Date(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
     windowHtml = `
       <div style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--text-secondary); font-family:var(--font-mono);">
         ${SVG_ICONS.calendar}
@@ -1500,8 +1573,8 @@ function renderTagMobileCard(tag) {
 
   let dateStr = 'Standard Tag';
   if (tag.start_date && tag.end_date) {
-    const startStr = new Date(tag.start_date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-    const endStr = new Date(tag.end_date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+    const startStr = new Date(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+    const endStr = new Date(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
     dateStr = `${startStr} – ${endStr}`;
   }
 

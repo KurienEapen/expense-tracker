@@ -40,6 +40,18 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString(KEY_COLLECTION_START_DATE, "2026-11-01") ?: "2026-11-01"
         set(value) = prefs.edit().putString(KEY_COLLECTION_START_DATE, value.trim()).apply()
 
+    var lastCaptureAtMs: Long
+        get() = prefs.getLong("last_capture_at_ms", 0L)
+        set(value) = prefs.edit().putLong("last_capture_at_ms", value).apply()
+
+    var lastSyncAtMs: Long
+        get() = prefs.getLong("last_sync_at_ms", 0L)
+        set(value) = prefs.edit().putLong("last_sync_at_ms", value).apply()
+
+    var lastAlertAtMs: Long
+        get() = prefs.getLong("last_alert_at_ms", 0L)
+        set(value) = prefs.edit().putLong("last_alert_at_ms", value).apply()
+
     fun getCollectionStartDateEpochMs(): Long {
         return try {
             val parts = collectionStartDate.split("-")
@@ -70,10 +82,17 @@ class PreferencesManager(context: Context) {
     }
 
     fun getAppWhitelistSet(): Set<String> {
-        return appWhitelist.split(",")
+        val userSet = appWhitelist.split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .toSet()
+        // UPI apps, plus the bank and card apps' own alerts
+        return userSet + setOf(
+            "com.google.android.apps.nbu.paisa.user", "com.phonepe.app", "in.org.npci.upiapp",
+            "net.one97.paytm", "com.csam.icici.bank.imobile", "com.axis.mobile", "in.hsbc.hsbcindia",
+            "com.hdfcbank.payzapp", "money.jupiter", "com.sbi.lotusintouch",
+            "com.dreamplug.androidapp", "com.creditcard.onecard"
+        )
     }
 
     companion object {

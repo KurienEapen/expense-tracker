@@ -7,6 +7,7 @@ from app.models.transaction import Transaction
 from app.parser.dedup import find_matching_transaction
 from app.parser.engine import parse_message
 from app.categorizer.service import apply_categorization_to_transaction
+from app.categorizer.money_movement import link_self_transfers
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,10 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
 
     # Check for existing transaction linked to this raw_message_id
     txn = db.query(Transaction).filter(Transaction.raw_message_id == raw.id).first()
+
+    # The user said this one is not an expense; reading it again must not bring it back
+    if txn and txn.review_source == "user_dismissed":
+        return txn
 
     # Already recorded as a second report of another transaction
     if not txn and raw.merged_into_txn_id:
@@ -111,6 +116,9 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
         )
         db.add(txn)
 
+    db.flush()
+    db.refresh(txn)
+
     # Apply auto-categorization if not explicitly reviewed by user
     if not txn.reviewed_at_utc or txn.review_source == "auto":
         apply_categorization_to_transaction(db, txn)
@@ -121,6 +129,7 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
 
     db.commit()
     db.refresh(txn)
+    link_self_transfers(db, txn)
     return txn
 
 def reparse_all(db: Session, limit: Optional[int] = None) -> Dict[str, int]:

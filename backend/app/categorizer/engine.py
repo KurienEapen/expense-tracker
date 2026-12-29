@@ -49,11 +49,8 @@ def categorize_transaction(
     norm_merchant = merchant.strip().lower()
 
     # 3. Check learned merchant rules in database
-    # Check exact match or substring match
-    rule = db.query(MerchantRule).filter(
-        (MerchantRule.pattern == norm_merchant) |
-        (MerchantRule.pattern.ilike(f"%{norm_merchant}%"))
-    ).first()
+    # Exact names only: a partial match let one rule swallow unrelated merchants
+    rule = db.query(MerchantRule).filter(MerchantRule.pattern == norm_merchant).first()
 
     if rule:
         return CategorizationResult(

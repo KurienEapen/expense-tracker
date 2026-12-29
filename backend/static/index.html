@@ -123,11 +123,25 @@
           </div>
         </div>
 
+        <!-- Period Picker -->
+        <div id="periodBar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+          <select id="periodSelect" class="input-control" style="width:180px;" onchange="onPeriodChange()" aria-label="Period">
+            <option value="this">This month</option>
+            <option value="last">Last month</option>
+            <option value="all">All time</option>
+            <option value="custom">Custom dates</option>
+          </select>
+          <span id="customRange" style="display:none; gap:8px; align-items:center;">
+            <input type="date" id="periodFrom" class="input-control" onchange="onPeriodChange()" aria-label="From date">
+            <input type="date" id="periodTo" class="input-control" onchange="onPeriodChange()" aria-label="To date">
+          </span>
+        </div>
+
         <!-- Metrics Row -->
         <div class="metrics-grid">
           <div class="metric-card">
             <div class="metric-label">
-              <span>Total Spent (This Month)</span>
+              <span id="spendLabel">Total Spent (This Month)</span>
               <span id="spendChangeBadge" style="color:var(--accent-success); font-weight:600;">Active</span>
             </div>
             <div class="metric-value" id="valTotalSpend">₹0.00</div>
@@ -175,6 +189,13 @@
               <div id="categoryBreakdownList" style="display:flex; flex-direction:column; gap:10px;">
                 <div style="color:var(--text-muted);">Loading categories...</div>
               </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Not Counted As Spending</h2>
+              </div>
+              <div id="movementList" style="display:flex; flex-direction:column; gap:8px; font-size:13px;"></div>
             </div>
 
             <!-- Recent Transactions Table -->
@@ -272,6 +293,7 @@
             </table>
           </div>
           <div class="mobile-txn-list" id="fullTransactionsMobile"></div>
+          <button id="loadMoreBtn" class="btn btn-secondary" style="display:none; margin-top:12px;" onclick="loadFullTransactions(true)">Load more</button>
         </div>
 
         <!-- Analytics & Category Trends Section -->
@@ -747,6 +769,6 @@
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="toast-container"></div>
 
-  <script src="/app.js?v=20261004_debug"></script>
+  <script src="/app.js?v=20261229_periods2"></script>
 </body>
 </html>

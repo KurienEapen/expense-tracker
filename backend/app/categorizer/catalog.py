@@ -1,12 +1,14 @@
 import re
 from typing import Dict, List, Optional
 
+from app.categorizer.money_movement import NON_SPEND_CATEGORIES
+
 # Curated catalog of Indian merchant keywords mapped to standard categories
 MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
     "Food & Dining": [
         "swiggy", "zomato", "mcdonald", "kfc", "domino", "pizza", "burger",
         "starbuck", "blue tokai", "third wave", "chaayos", "chai point", "subway",
-        "cafe", "restaurant", "bakery", "bake", "kitchen", "bistro", "diner",
+        "cafe", "restaurant", "bakery", "bake", "baker", "culinary", "kitchen", "bistro", "diner",
         "dhaba", "tea", "coffee", "barbeque", "biryani", "food", "mess", "hotel",
         "plate story", "erracci", "thomsun", "namemade", "d lite", "grill",
         "rice", "palace", "culinar", "iceburg", "sweet", "shawarma", "al taza"
@@ -33,7 +35,7 @@ MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
         "hpcl", "shell", "fuel", "petrol", "diesel", "cng"
     ],
     "Bills & Utilities": [
-        "bescom", "kseb", "tneb", "cesc", "tata power", "adani electricity",
+        "lic of", "bescom", "kseb", "tneb", "cesc", "tata power", "adani electricity",
         "jio", "airtel", "vodafone", "vi", "bsnl", "act fibernet", "tata play",
         "dishtv", "billdesk", "bbps", "electricity", "broadband", "water board"
     ],
@@ -70,7 +72,7 @@ MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
 
 # Precompile regex with word-start boundary \b so 'starbuck' matches 'Starbucks'
 COMPILED_CATALOG: Dict[str, re.Pattern] = {
-    category: re.compile(r"\b(?:" + "|".join(re.escape(k) for k in keywords) + r")", re.IGNORECASE)
+    category: re.compile(r"\b(?:" + "|".join(re.escape(k) for k in keywords) + r")(?:'?s)?\b", re.IGNORECASE)
     for category, keywords in MERCHANT_CATEGORY_CATALOG.items()
 }
 
@@ -118,18 +120,21 @@ def normalize_category_name(category: Optional[str]) -> str:
         return "Uncategorized"
     
     clean = category.strip()
-    if clean in MERCHANT_CATEGORY_CATALOG:
+    if clean in all_categories():
         return clean
 
     clean_lower = clean.lower()
     if clean_lower in CATEGORY_ALIASES:
         return CATEGORY_ALIASES[clean_lower]
 
-    for cat_name in MERCHANT_CATEGORY_CATALOG.keys():
+    for cat_name in all_categories():
         if clean_lower == cat_name.lower():
             return cat_name
 
     return clean
+
+def all_categories() -> List[str]:
+    return list(MERCHANT_CATEGORY_CATALOG.keys()) + [c for c in NON_SPEND_CATEGORIES]
 
 def match_catalog_category(merchant: Optional[str]) -> Optional[str]:
     """

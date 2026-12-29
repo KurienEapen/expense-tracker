@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.transaction import Transaction
 from app.api.v1.endpoints.transactions import TransactionResponse
-from app.categorizer.catalog import MERCHANT_CATEGORY_CATALOG
+from app.categorizer.catalog import MERCHANT_CATEGORY_CATALOG, all_categories
 from app.categorizer.service import (
     learn_and_categorize,
     categorize_all_transactions,
@@ -46,7 +46,7 @@ def get_category_catalog(db: Session = Depends(get_db)):
     """
     Returns list of all available standard categories merged with user-defined custom categories.
     """
-    standard_categories = list(MERCHANT_CATEGORY_CATALOG.keys())
+    standard_categories = all_categories()
     custom = db.query(CustomCategory).order_by(CustomCategory.name.asc()).all()
     custom_names = [c.name for c in custom]
     
@@ -124,7 +124,7 @@ def delete_custom_category(
 
 @router.get("/unreviewed", response_model=List[TransactionResponse])
 def get_unreviewed_transactions(
-    limit: int = Query(50, ge=1, le=100),
+    limit: int = Query(50, ge=1, le=500),
     db: Session = Depends(get_db)
 ):
     """
@@ -185,7 +185,7 @@ class IgnoreRuleResponse(BaseModel):
 
 class DismissNonTransactionalResponse(BaseModel):
     transaction_id: int
-    rule: IgnoreRuleResponse
+    rule: Optional[IgnoreRuleResponse] = None
     cascaded_count: int
     message: str
 
@@ -202,8 +202,8 @@ def dismiss_transaction_as_non_expense(
     4. Automatically cascades to all matching pending unreviewed items.
     """
     from app.categorizer.ignore_service import dismiss_as_non_transactional
-    txn, rule, cascaded_count = dismiss_as_non_transactional(db, txn_id)
-    if not txn or not rule:
+    txn = dismiss_as_non_transactional(db, txn_id)
+    if not txn:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Transaction with id {txn_id} not found"
@@ -211,9 +211,9 @@ def dismiss_transaction_as_non_expense(
 
     return DismissNonTransactionalResponse(
         transaction_id=txn.id,
-        rule=IgnoreRuleResponse.from_orm(rule) if hasattr(IgnoreRuleResponse, "from_orm") else IgnoreRuleResponse.model_validate(rule),
-        cascaded_count=cascaded_count,
-        message=f"Marked as non-transactional. Learned ignore rule for future messages."
+        rule=None,
+        cascaded_count=0,
+        message="Removed this one entry. No rule was created."
     )
 
 @router.get("/ignore-rules", response_model=List[IgnoreRuleResponse])

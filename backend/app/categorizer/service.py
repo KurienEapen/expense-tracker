@@ -5,11 +5,33 @@ from sqlalchemy.orm import Session
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.categorizer.engine import categorize_transaction
+from app.categorizer.money_movement import classify_movement, is_bank_credit
 
 def apply_categorization_to_transaction(db: Session, txn: Transaction) -> bool:
     """
     Applies categorizer to a single transaction.
     """
+    if txn.review_source in (None, "auto"):
+        learned = txn.merchant_clean and db.query(MerchantRule).filter(
+            MerchantRule.pattern == txn.merchant_clean.strip().lower()).first()
+        raw = txn.raw_message
+        movement = None if learned else classify_movement(
+            raw.body if raw else "", txn.merchant_clean, txn.transaction_type)
+        if movement:
+            txn.category = movement
+            txn.needs_review = False
+            txn.review_source = "auto"
+            txn.reviewed_at_utc = datetime.utcnow()
+            return True
+
+    if txn.review_source in (None, "auto") and txn.raw_message and is_bank_credit(
+            txn.raw_message.body, txn.transaction_type):
+        txn.category = "Transfers"
+        txn.needs_review = False
+        txn.review_source = "auto"
+        txn.reviewed_at_utc = datetime.utcnow()
+        return True
+
     res = categorize_transaction(
         db=db,
         merchant=txn.merchant_clean,

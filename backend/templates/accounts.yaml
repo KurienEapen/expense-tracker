@@ -1,0 +1,207 @@
+# Account and card formats seen on this ledger's phone. Test values are made up.
+
+- id: icici_upi_debit_payee
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: debit
+  regex: >-
+    ICICI\s+Bank\s+Acct\s+[xX*]+(\d{3,4})\s+debited\s+for\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{2}-\w{3}-\d{2});\s*(.+?)\s+credited
+  groups: {card_last4: 1, amount: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "ICICI Bank Acct XX111 debited for Rs 120.00 on 12-Dec-26; SAMPLE TRADERS credited. UPI:600000000001. Call 18000000 for dispute."
+      expected: {amount_paise: 12000, merchant: "Sample Traders"}
+
+- id: icici_savings_upi_payee
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: debit
+  regex: >-
+    ICICI\s+Bank\s+Savings\s+Account\s+[xX*]+(\d{3,4})\s+is\s+debited\s+for\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{2}-\w{3}-\d{2}).*?for\s+payment\s+to\s+(.+?)\s+from
+  groups: {card_last4: 1, amount: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "ICICI Bank Savings Account XX111 is debited for Rs 90.00 on 27-Dec-26 at 02:23:48 for payment to Mr SAMPLE PERSON from UPI App. UPI Ref. No.: 600000000002."
+      expected: {amount_paise: 9000, merchant: "Mr SAMPLE PERSON"}
+
+- id: icici_account_to_account
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: debit
+  regex: >-
+    ICICI\s+Bank\s+Acct\s+[xX*]+(\d{3,4})\s+debited\s+with\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{2}-\w{3}-\d{2})\s*&\s*Acct
+  groups: {card_last4: 1, amount: 2, txn_date: 3}
+  test_cases:
+    - input: "ICICI Bank Acct XX111 debited with Rs 1,000.00 on 03-Nov-26 & Acct XX222 credited.IMPS:600000000003."
+      expected: {amount_paise: 100000}
+
+- id: icici_account_info_debit
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: debit
+  regex: >-
+    ICICI\s+Bank\s+Acc(?:t)?\s+[xX*]+(\d{3,4})\s+debited\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{2}-\w{3}-\d{2})\s+Info(.+?)\.\s*Av
+  groups: {card_last4: 1, amount: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "ICICI Bank Acc XX111 debited Rs. 2,000.00 on 03-Nov-26 InfoACH*SAMPLE CO.Avl Bal Rs. 5,000.00."
+      expected: {amount_paise: 200000}
+
+- id: icici_account_info_credit
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: credit
+  regex: >-
+    ICICI\s+Bank\s+Account\s+[xX*]+(\d{3,4})\s+credited:\s*Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{2}-\w{3}-\d{2})\.\s*Info\s+(.+?)\.\s*Available
+  groups: {card_last4: 1, amount: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "ICICI Bank Account XX111 credited:Rs. 8.00 on 10-Dec-26. Info ACH*SAMPLE LTD*1. Available Balance is Rs. 100.00."
+      expected: {amount_paise: 800}
+
+- id: icici_upi_credit
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: credit
+  regex: >-
+    Acct\s+[xX*]+(\d{3,4})\s+is\s+credited\s+with\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{2}-\w{3}-\d{2})\s+from\s+(.+?)\.\s*UPI
+  groups: {card_last4: 1, amount: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "Dear Customer, Acct XX111 is credited with Rs 40.00 on 01-Dec-26 from SAMPLE PERSON. UPI:600000000004-ICICI Bank."
+      expected: {amount_paise: 4000, merchant: "Sample Person"}
+
+- id: icici_autopay_debit
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: debit
+  regex: >-
+    Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+successfully\s+debited\s+from\s+ICICI\s+Bank\s+[xX*]+(\d{3,4})\s+on\s+(\d{2}-\w{3}-\d{2})\s+towards\s+(.+?)\s+via\s+UPI
+  groups: {amount: 1, card_last4: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "Rs 91.00 successfully debited from ICICI Bank XX111 on 04-Dec-26 towards Sample Cloud via UPI AutoPay mandate . RRN: 600000000005"
+      expected: {amount_paise: 9100, merchant: "Sample Cloud"}
+
+- id: icici_card_spent_using
+  issuer: ICICI
+  card_type: credit
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: debit
+  regex: >-
+    INR\s+([0-9,]+(?:\.[0-9]{1,2})?)\s+spent\s+using\s+ICICI\s+Bank\s+Card\s+[xX*]+(\d{4})\s+on\s+(\d{2}-\w{3}-\d{2})\s+on\s+(.+?)\.\s*Avl
+  groups: {amount: 1, card_last4: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "INR 59.00 spent using ICICI Bank Card XX1111 on 11-Dec-26 on SAMPLE CABS. Avl Limit: INR 100.00."
+      expected: {amount_paise: 5900, merchant: "Sample Cabs"}
+
+- id: axis_spent_using
+  issuer: Axis
+  card_type: credit
+  senders: ["AXISBK"]
+  transaction_type: debit
+  regex: >-
+    Spent\s+INR\s+([0-9,]+(?:\.[0-9]{1,2})?)\s+using\s+Axis\s+Bank\s+Credit\s+Card\s+no\.\s*[xX*]+(\d{4})\s+on\s+(\d{2}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+IST\s+at\s+(.+?)\.\s*Avl
+  groups: {amount: 1, card_last4: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "Spent INR 60 using Axis Bank Credit Card no. XX1111 on 02-12-26 22:50:28 IST at SAMPLE CAFE. Avl limit: INR 100.00."
+      expected: {amount_paise: 6000, merchant: "Sample Cafe"}
+
+- id: jupiter_edge_debit
+  issuer: Jupiter
+  card_type: credit
+  senders: ["JTEDGE"]
+  transaction_type: debit
+  regex: >-
+    Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+debited\s+to\s+your\s+Edge\s+CSB\s+Bank\s+RuPay\s+Credit\s+Card\s+ending\s+(\d{4})
+  groups: {amount: 1, card_last4: 2}
+  test_cases:
+    - input: "Rs.80.00 debited to your Edge CSB Bank RuPay Credit Card ending 1111 on 12/2/26, 1:17 PM - (UPI Ref no.600000000006)."
+      expected: {amount_paise: 8000}
+
+- id: sbi_card_spent
+  issuer: SBI Card
+  card_type: credit
+  senders: ["SBICRD"]
+  transaction_type: debit
+  regex: >-
+    Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+spent\s+on\s+your\s+SBI\s+Credit\s+Card\s+ending\s+(\d{4})\s+at\s+(.+?)\s+on\s+(\d{2}/\d{2}/\d{2})
+  groups: {amount: 1, card_last4: 2, merchant: 3, txn_date: 4}
+  test_cases:
+    - input: "Rs.79.00 spent on your SBI Credit Card ending 1111 at SampleShop on 23/12/26."
+      expected: {amount_paise: 7900}
+
+- id: onecard_spent
+  issuer: OneCard
+  card_type: credit
+  senders: ["ONECRD"]
+  transaction_type: debit
+  regex: >-
+    Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+spent\s+at\s+(.+?)\s+on\s+your\s+.{0,30}?One\s+Credit\s+Card\s+[xX]+(\d{4})
+  groups: {amount: 1, merchant: 2, card_last4: 3}
+  test_cases:
+    - input: "Superb choice! Rs. 36.00 spent at Sample Mart on your Federal Bank One Credit Card xxXX1111. Reward points added."
+      expected: {amount_paise: 3600, merchant: "Sample Mart"}
+
+- id: fastag_toll
+  issuer: SBI FASTag
+  card_type: prepaid
+  senders: ["SBIBNK"]
+  transaction_type: debit
+  category_override: "Travel & Commute"
+  regex: >-
+    FASTag\s+Acc.*?debited\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+(?:Toll|Parking)\s+Charges\s+at\s+(.+?)\s+on
+  groups: {amount: 1, merchant: 2}
+  test_cases:
+    - input: "SBI FASTag Acc ending with AB100 VRN: XX00X0000 debited Rs.25 Toll Charges at Sample Toll Plaza on 06-Dec-2026 03:58:07 PM Bal Rs.170"
+      expected: {amount_paise: 2500, category_override: "Travel & Commute"}
+
+- id: fastag_recharge
+  issuer: SBI FASTag
+  card_type: prepaid
+  senders: ["SBIBNK"]
+  transaction_type: credit
+  regex: >-
+    FASTag\s+Customer.*?wallet.*?successfully\s+recharged\s+with\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)
+  groups: {amount: 1}
+  test_cases:
+    - input: "Dear SBI FASTag Customer, your wallet A/c.1111111 linked to VRN XX00X0000 has been successfully recharged with Rs.200 on 11DEC26 through BBPS."
+      expected: {amount_paise: 20000}
+
+- id: mahabank_credit
+  issuer: Bank of Maharashtra
+  card_type: account
+  senders: ["MAHABK"]
+  transaction_type: credit
+  regex: >-
+    A/c\s+No\s+[xX]+(\d{4})\s+has\s+been\s+credited\s+by\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{2}-\w{3}-\d{4})\s+\S+\s+NEFT\s+\S+\s+(.+?)\.\s*A/c
+  groups: {card_last4: 1, amount: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "Your A/c No xxxx1111 has been credited by Rs. 500.00 on 05-NOV-2026 ABCD0000001 NEFT ABCDN0000000001 SAMPLE PERSON. A/c Bal is Rs. 900.00CR"
+      expected: {amount_paise: 50000, merchant: "Sample Person"}
+
+- id: sbi_card_cashback
+  issuer: SBI Card
+  card_type: credit
+  senders: ["SBICRD"]
+  transaction_type: credit
+  category_override: "Rewards & Cashback"
+  regex: >-
+    Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+has\s+been\s+credited\s+to\s+your\s+CASHBACK\s+SBI\s+Card
+  groups: {amount: 1}
+  test_cases:
+    - input: "Happy to share that Rs. 90 has been credited to your CASHBACK SBI Card account for the month of Nov."
+      expected: {amount_paise: 9000, category_override: "Rewards & Cashback"}
+
+- id: hsbc_card_payment_posted
+  issuer: HSBC
+  card_type: credit
+  senders: ["HSBCIN", "HSBC"]
+  transaction_type: credit
+  regex: >-
+    HSBC\s+Credit\s+Card\s+payment\s+of\s+INR\s+([0-9,]+(?:\.[0-9]{1,2})?)\s+posted\s+successfully.*?ending\s+with\s+(\d{4})
+  groups: {amount: 1, card_last4: 2}
+  test_cases:
+    - input: "HSBC Credit Card payment of INR 900.00 posted successfully on 12-DEC-2026 for card ending with 1111. Thank you."
+      expected: {amount_paise: 90000, card_last4: "1111"}

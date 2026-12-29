@@ -93,6 +93,7 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
                         locationJson = locationJson
                     )
                     db.outboxDao().insert(outboxItem)
+                    prefs.lastCaptureAtMs = System.currentTimeMillis()
                     OutboxWorker.enqueue(context)
                 } catch (e: Exception) {
                     Log.e(TAG, "Error inserting SMS to outbox: ${e.message}")

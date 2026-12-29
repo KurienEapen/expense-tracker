@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.transaction import Transaction
+from app.services.spend import is_spend, ist_date, spend_paise
 
 router = APIRouter()
 
@@ -67,6 +68,7 @@ def get_monthly_trends(db: Session = Depends(get_db)):
         Transaction.status != "ignored",
         Transaction.transaction_type == "debit"
     ).order_by(Transaction.transacted_at_utc.asc()).all()
+    txns = [t for t in txns if is_spend(t)]
 
     if not txns:
         return AnalyticsTrendsResponse(
@@ -89,9 +91,8 @@ def get_monthly_trends(db: Session = Depends(get_db)):
     cumulative_spend = 0.0
 
     for t in txns:
-        dt = t.transacted_at_utc
-        month_key = dt.strftime("%Y-%m")
-        amount = t.amount_paise / 100.0
+        month_key = ist_date(t).strftime("%Y-%m")
+        amount = spend_paise(t) / 100.0
         cat = t.category or "Uncategorized"
 
         monthly_spends[month_key] += amount

@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 class ExpenseNotificationListenerService : NotificationListenerService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO)
-    private val financialKeywordsRegex = Regex("""(?i)\b(paid|debited|spent|received|sent|credited|transfer|₹|INR|Rs\.?)\b""")
+    private val financialKeywordsRegex = Regex("""(?i)₹|\b(paid|debited|spent|received|sent|credited|transfer|INR|Rs)\b""")
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
@@ -71,6 +71,7 @@ class ExpenseNotificationListenerService : NotificationListenerService() {
                     deviceTz = "Asia/Kolkata"
                 )
                 db.outboxDao().insert(outboxItem)
+                PreferencesManager(applicationContext).lastCaptureAtMs = System.currentTimeMillis()
                 OutboxWorker.enqueue(applicationContext)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed saving notification to outbox: ${e.message}")

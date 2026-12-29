@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 import logging
 
@@ -12,6 +12,7 @@ from app.parser.normalizer import (
     extract_counterparty,
     is_self_account_transfer,
 )
+from app.parser.screen import MOVEMENT_WORDS, non_transaction_reason
 from app.parser.registry import CompiledTemplate, get_registry
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,23 @@ GENERIC_MERCHANT_REGEX = re.compile(
     r"(?:at|to|via)\s+([A-Za-z0-9\s&'\.-]{3,30}?)(?:\s+(?:on|Avl|ref|bal|using)|\.|$)",
     re.IGNORECASE
 )
+
+IST = timedelta(hours=5, minutes=30)
+
+def resolve_time(raw_date: str, received_at: Optional[datetime]) -> datetime:
+    """
+    UTC time of a transaction from the date a bank wrote (which is in IST). A date
+    without a clock time takes the arrival time if it is the same day, else noon.
+    """
+    fallback = received_at or datetime.utcnow()
+    parsed = parse_date(raw_date, default_dt=fallback)
+    if parsed is fallback:
+        return fallback
+    if ":" in raw_date:
+        return parsed - IST
+    if parsed.date() == (fallback + IST).date():
+        return fallback
+    return parsed.replace(hour=12) - IST
 
 def parse_with_template(
     compiled: CompiledTemplate,
@@ -70,7 +88,7 @@ def parse_with_template(
     transacted_at = received_at or datetime.utcnow()
     if "txn_date" in groups and groups["txn_date"] <= len(match.groups()):
         raw_date = match.group(groups["txn_date"])
-        transacted_at = parse_date(raw_date, default_dt=received_at)
+        transacted_at = resolve_time(raw_date, received_at)
 
     return ParsedTransaction(
         issuer=t_def.issuer,
@@ -97,7 +115,7 @@ def parse_with_fallback(
     Generic heuristic fallback parser for non-templated or unknown bank notifications.
     """
     amt_match = GENERIC_AMOUNT_REGEX.search(body)
-    if not amt_match:
+    if not amt_match or not MOVEMENT_WORDS.search(body):
         return None
 
     amount_paise = amount_to_paise(amt_match.group(1))
@@ -115,7 +133,9 @@ def parse_with_fallback(
         return None
 
     # Detect transaction type
-    if any(k in lower_body for k in ["debited", "spent", "paid", "withdrawn", "sent"]):
+    if "paid you" in lower_body:
+        txn_type = "credit"
+    elif any(k in lower_body for k in ["debited", "spent", "paid", "withdrawn", "sent"]):
         txn_type = "debit"
     elif any(k in lower_body for k in ["credited", "received", "refund", "cashback"]):
         txn_type = "credit"
@@ -172,6 +192,9 @@ def parse_message(
     3. Run generic fallback parser if amount pattern is present.
     4. Return None if not a financial transaction message (e.g. OTP, promo).
     """
+    if non_transaction_reason(body):
+        return None
+
     registry = get_registry()
 
     # Step 1: Sender-specific template match
