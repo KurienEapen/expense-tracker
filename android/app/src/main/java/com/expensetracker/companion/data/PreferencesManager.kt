@@ -37,7 +37,7 @@ class PreferencesManager(context: Context) {
         set(value) = prefs.edit().putString(KEY_APP_WHITELIST, value).apply()
 
     var collectionStartDate: String
-        get() = prefs.getString(KEY_COLLECTION_START_DATE, "2026-12-01") ?: "2026-12-01"
+        get() = prefs.getString(KEY_COLLECTION_START_DATE, "2026-11-01") ?: "2026-11-01"
         set(value) = prefs.edit().putString(KEY_COLLECTION_START_DATE, value.trim()).apply()
 
     fun getCollectionStartDateEpochMs(): Long {
@@ -51,7 +51,7 @@ class PreferencesManager(context: Context) {
             cal.set(java.util.Calendar.MILLISECOND, 0)
             cal.timeInMillis
         } catch (e: Exception) {
-            1796063400000L // 2026-12-01T00:00:00+05:30 fallback
+            1793471400000L // 2026-11-01T00:00:00+05:30 fallback
         }
     }
 

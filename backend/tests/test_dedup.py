@@ -121,8 +121,8 @@ def test_two_senders_stating_the_same_balance_merge(client, db):
     send(client, "BLNKIT-S", "Payment of Rs. 25.00 from Blinkit Money Balance is successful. Updated balance: Rs. 91.00. -blinkit", NOW + 7000)
     assert count(db) == 1
 
-def test_nothing_before_december_first_ist_is_ingested(client, db):
-    start = 1796063400000  # 2026-12-01 00:00:00 IST
+def test_nothing_before_november_first_ist_is_ingested(client, db):
+    start = 1793471400000  # 2026-11-01 00:00:00 IST
     body = "Rs.20.00 spent on HDFC Bank Card xx1234 at CHAI POINT"
     assert send(client, "HDFCBK", body, start - MINUTE)["status"] == "ignored"
     assert send(client, "HDFCBK", body, start + MINUTE)["status"] == "stored"

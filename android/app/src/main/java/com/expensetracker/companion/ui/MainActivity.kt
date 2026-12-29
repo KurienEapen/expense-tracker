@@ -261,7 +261,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnBackfillAction.isEnabled = false
             binding.btnBackfillAction.text = "Scanning..."
             lifecycleScope.launch {
-                val count = SmsBackfillHelper(this@MainActivity).backfillRecentBankSms(30)
+                val count = SmsBackfillHelper(this@MainActivity).backfillRecentBankSms(90)
                 binding.btnBackfillAction.isEnabled = true
                 binding.btnBackfillAction.text = "Backfill"
                 if (count > 0) {
