@@ -303,6 +303,8 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 .review-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 16px; }
 .review-raw { padding: 10px; font-size: 12px; color: var(--text-secondary); background: var(--bg-app); border-radius: var(--radius-sm); }
 .review-note { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; background: var(--accent-soft); border-radius: var(--radius-sm); }
+.review-suggest { align-self: flex-start; }
+.review-body .edit-check { font-size: 13px; }
 .review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .review-remove { gap: 6px; font-size: 12px; }
 .mob-split { border: none; }

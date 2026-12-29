@@ -164,3 +164,22 @@ def assign_category(db: Session, txn: Transaction, category: str,
             db.add(MerchantRule(pattern=name, category=category, is_user_defined=True, confidence=1.0))
     db.commit()
     return changed
+
+
+def suggested_category(db: Session, txn: Transaction) -> Optional[str]:
+    """
+    What was last picked by hand for this merchant. Offered, never applied: one person
+    can be paid for different things, so only a remembered rule files them by itself.
+    """
+    name = (txn.merchant_clean or "").strip().lower()
+    if name in ("", "transaction"):
+        return None
+    last = db.query(Transaction).filter(
+        func.lower(func.trim(Transaction.merchant_clean)) == name,
+        Transaction.transaction_type == txn.transaction_type,
+        Transaction.review_source == "user",
+        Transaction.status != "ignored",
+        Transaction.id != txn.id,
+        Transaction.category.notin_(["Uncategorized", "Repayments", "Repayment"]),
+    ).order_by(Transaction.reviewed_at_utc.desc()).first()
+    return last.category if last else None

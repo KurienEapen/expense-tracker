@@ -12,6 +12,7 @@ from app.categorizer.service import (
     learn_and_categorize,
     assign_category,
     same_merchant_entries,
+    suggested_category,
     categorize_all_transactions,
 )
 
@@ -136,7 +137,12 @@ def get_unreviewed_transactions(
         Transaction.needs_review == True,
         Transaction.status != "ignored"
     ).order_by(Transaction.transacted_at_utc.desc()).limit(limit).all()
-    return [TransactionResponse.from_orm_model(t) for t in items]
+    out = []
+    for t in items:
+        response = TransactionResponse.from_orm_model(t)
+        response.suggested_category = suggested_category(db, t)
+        out.append(response)
+    return out
 
 @router.post("/{txn_id}/categorize", response_model=CategorizeResponse)
 def submit_category(
@@ -178,8 +184,9 @@ def _find(db: Session, txn_id: int) -> Transaction:
 
 @router.get("/{txn_id}/same-merchant")
 def count_same_merchant(txn_id: int, db: Session = Depends(get_db)):
-    """How many other entries a change could also apply to."""
-    return {"count": len(same_merchant_entries(db, _find(db, txn_id)))}
+    """How many other entries a change could also apply to, and what was picked last time."""
+    txn = _find(db, txn_id)
+    return {"count": len(same_merchant_entries(db, txn)), "suggestion": suggested_category(db, txn)}
 
 
 @router.post("/{txn_id}/assign", response_model=List[TransactionResponse])

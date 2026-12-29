@@ -17,7 +17,7 @@ def test_assign_changes_only_what_was_asked(client, db):
     db.add_all([first, second, credit])
     db.commit()
 
-    assert client.get(f"/api/v1/categories/{first.id}/same-merchant").json() == {"count": 1}
+    assert client.get(f"/api/v1/categories/{first.id}/same-merchant").json() == {"count": 1, "suggestion": None}
 
     res = client.post(f"/api/v1/categories/{first.id}/assign", json={"category": "Grocery"})
     assert [t["id"] for t in res.json()] == [first.id]
@@ -42,3 +42,15 @@ def test_assign_uncategorized_goes_back_to_review_and_unnamed_has_no_others(clie
     assert len(res.json()) == 1 and res.json()[0]["needs_review"] is True
     assert db.query(MerchantRule).count() == 0
     assert client.post("/api/v1/categories/999999/assign", json={"category": "Fuel"}).status_code == 404
+
+
+def test_last_pick_is_suggested_but_not_applied(client, db):
+    first, later = _txn("Mr Sample Payee"), _txn("Mr Sample Payee")
+    db.add_all([first, later])
+    db.commit()
+    client.post(f"/api/v1/categories/{first.id}/assign", json={"category": "Food & Dining"})
+
+    [waiting] = client.get("/api/v1/categories/unreviewed").json()
+    assert waiting["id"] == later.id and waiting["category"] == "Uncategorized"
+    assert waiting["suggested_category"] == "Food & Dining"
+    assert db.query(MerchantRule).count() == 0

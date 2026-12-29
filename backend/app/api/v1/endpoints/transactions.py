@@ -50,6 +50,7 @@ class TransactionResponse(BaseModel):
     notes: Optional[str] = None
     tags: List[str] = []
     tag_details: List[dict] = []
+    suggested_category: Optional[str] = None
 
     @classmethod
     def from_orm_model(cls, t: Transaction) -> "TransactionResponse":

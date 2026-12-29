@@ -864,10 +864,12 @@ function renderReviewQueue() {
   container.innerHTML = rows.map(({ key, list, out, in: received }) => {
     const t = list[0];
     const merchant = t.merchant_clean || t.merchant_raw || 'Unknown merchant';
-    const meta = [t.issuer, list.length > 1 ? `${list.length} entries` : day(t)].filter(Boolean).join(' · ');
+    const named = t.merchant_clean && t.merchant_clean.toLowerCase() !== 'transaction';
+    const last = t.suggested_category;
+    const meta = [t.issuer, list.length > 1 ? `${list.length} entries` : day(t), last ? `last time: ${last}` : ''].filter(Boolean).join(' · ');
     const categories = [['Food & Dining', 'Dining'], ['Grocery', 'Grocery'], ['Shopping & E-Commerce', 'Shopping'], ['Travel & Commute', 'Travel'], ['Fuel', 'Fuel'], ['Loans', 'Loans']];
     return `
-      <details class="review-row" id="reviewCard_${t.id}" data-key="${escapeHtml(key)}"${openReviewRows.has(key) ? ' open' : ''}>
+      <details class="review-row" id="reviewCard_${t.id}" data-key="${escapeHtml(key)}" data-ids="${list.map(e => e.id).join(',')}"${openReviewRows.has(key) ? ' open' : ''}>
         <summary>
           <span class="review-name">${escapeHtml(merchant)}<small>${escapeHtml(meta)}</small></span>
           <span class="review-amount${out ? '' : ' credit'}">${out ? money(out) : '+' + money(received)}</span>
@@ -879,10 +881,13 @@ function renderReviewQueue() {
               <button type="button" class="btn btn-primary" onclick="promptRepaymentModal(${t.id})">Mark repayment</button>
             </div>` : ''}
           ${t.raw_body ? `<div class="review-raw">${escapeHtml(t.raw_body)}</div>` : ''}
+          ${last ? `<button type="button" class="btn btn-primary review-suggest" onclick="categorizeUnreviewed(${t.id}, ${jsArg(last)})">${escapeHtml(last)}, like last time</button>` : ''}
           <div class="review-actions" role="group" aria-label="Category for ${escapeHtml(merchant)}">
             ${categories.map(([value, label]) => `<button type="button" class="chip" onclick="categorizeUnreviewed(${t.id}, ${jsArg(value)})">${label}</button>`).join('')}
             <button type="button" class="chip" onclick="promptCustomCategoryForTxn(${t.id})">Other…</button>
           </div>
+          ${list.length > 1 ? `<label class="edit-check"><input type="checkbox" class="review-all" checked> Apply to all ${list.length} entries here</label>` : ''}
+          ${named ? `<label class="edit-check"><input type="checkbox" class="review-remember"> Remember this for future entries from ${escapeHtml(merchant)}</label>` : ''}
           <div class="review-actions" role="group" aria-label="Split">
             <span class="muted">${t.is_split ? `Split: your share ${money(t.my_share_inr)}, owed ${money(t.reimbursable_inr)}` : list.length > 1 ? 'Split the latest:' : 'Split:'}</span>
             <button type="button" class="chip" aria-label="Split in half" onclick="splitTransactionPreset(${t.id}, '1/2', ${t.amount_inr})">½</button>
@@ -907,24 +912,32 @@ function renderReviewQueue() {
   });
 }
 
+// Answers every entry in the row, and remembers the merchant only if the box is ticked
 async function categorizeUnreviewed(txnId, category) {
-  const card = document.getElementById(`reviewCard_${txnId}`);
-  if (card) card.remove();
+  const row = document.getElementById(`reviewCard_${txnId}`);
+  if (!row) return;
+  const remember = Boolean(row.querySelector('.review-remember')?.checked);
+  const all = row.querySelector('.review-all');
+  const ids = !all || all.checked ? row.dataset.ids.split(',').map(Number) : [txnId];
+  row.querySelectorAll('button').forEach(b => { b.disabled = true; });
 
   try {
-    const res = await fetch(`/api/v1/categories/${txnId}/categorize`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ category })
-    });
-    if (res.ok) {
-      loadSummaryStats();
-      loadRecentTransactions();
-      loadUnreviewedQueue();
+    for (const id of ids) {
+      const res = await fetch(`/api/v1/categories/${id}/assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category, remember })
+      });
+      if (!res.ok) throw new Error(res.status);
     }
+    showToast(ids.length > 1 ? `Filed ${ids.length} entries` : 'Filed', 'success');
   } catch (err) {
     console.error('Failed to categorize:', err);
+    showToast('Could not save that change', 'danger');
   }
+  loadSummaryStats();
+  loadRecentTransactions();
+  loadUnreviewedQueue();
 }
 
 function dismissUnreviewed(txnId) {
@@ -2638,8 +2651,15 @@ async function openEditDialog(txnId) {
 
   if (!merchant) return;
   const res = await fetch(`/api/v1/categories/${t.id}/same-merchant`);
-  const count = res.ok ? (await res.json()).count : 0;
-  if (!count || editing?.id !== t.id) return;
+  const { count = 0, suggestion } = res.ok ? await res.json() : {};
+  if (editing?.id !== t.id) return;
+  if (suggestion && current === 'Uncategorized') {
+    if (MOVEMENT_TYPES[suggestion]) document.getElementById('editType').value = suggestion;
+    else document.getElementById('editCategory').value = suggestion;
+    showEditCategory();
+    document.getElementById('editSub').textContent += ` · filled in from last time`;
+  }
+  if (!count) return;
   document.getElementById('editOthersText').textContent = `Also change ${count} other ${count === 1 ? 'entry' : 'entries'} from ${merchant}`;
   document.getElementById('editOthersRow').hidden = false;
 }
