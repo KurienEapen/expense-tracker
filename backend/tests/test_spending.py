@@ -8,6 +8,8 @@ from app.categorizer import money_movement
 from app.categorizer.catalog import match_catalog_category
 from app.models.raw_message import RawMessage
 from app.models.transaction import Transaction
+from app.models.tag import Tag
+from app.services.tag_service import get_tag_summary
 from app.parser.engine import parse_message
 from app.parser.reparse import reparse_raw_message
 
@@ -126,3 +128,12 @@ def test_csv_export_defuses_formulas(client, db):
                        merchant_clean="=1+1", transacted_at_utc=NOW, status="settled"))
     db.commit()
     assert "'=1+1" in client.get("/api/v1/transactions/export/csv").text
+
+def test_trip_total_leaves_out_card_bills(db):
+    tag = Tag(name="Sample Trip")
+    for category in ["Grocery", "Card Bill Payment"]:
+        tag.transactions.append(Transaction(source="sms", issuer="X", card_type="account", transaction_type="debit",
+                                            amount_paise=10000, category=category, transacted_at_utc=NOW, status="settled"))
+    db.add(tag)
+    db.commit()
+    assert get_tag_summary(db, tag)["total_spend_inr"] == 100.0

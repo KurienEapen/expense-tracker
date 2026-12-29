@@ -5,7 +5,7 @@ from sqlalchemy import func
 
 from app.models.tag import Tag, TagExclusion, transaction_tags
 from app.models.transaction import Transaction
-from app.services.spend import IST
+from app.services.spend import IST, is_spend, spend_paise
 
 def normalize_date_range(start_date: Optional[datetime], end_date: Optional[datetime]):
     """
@@ -212,20 +212,15 @@ def get_tag_summary(db: Session, tag: Tag) -> Dict[str, Any]:
     from collections import defaultdict
 
     txns = tag.transactions
-    total_personal_paise = sum(
-        (t.my_share_paise if (t.is_split and t.my_share_paise is not None) else t.amount_paise)
-        for t in txns if t.status != "ignored" and t.transaction_type == "debit"
-    )
-    total_spend_inr = round(total_personal_paise / 100.0, 2)
+    spending = [t for t in txns if t.status != "ignored" and is_spend(t)]
+    total_spend_inr = round(sum(spend_paise(t) for t in spending) / 100.0, 2)
 
     cat_amounts = defaultdict(float)
     cat_counts = defaultdict(int)
-    for t in txns:
-        if t.status != "ignored" and t.transaction_type == "debit":
-            cat = t.category or "Uncategorized"
-            my_share = (t.my_share_paise / 100.0) if (t.is_split and t.my_share_paise is not None) else (t.amount_paise / 100.0)
-            cat_amounts[cat] += my_share
-            cat_counts[cat] += 1
+    for t in spending:
+        cat = t.category or "Uncategorized"
+        cat_amounts[cat] += spend_paise(t) / 100.0
+        cat_counts[cat] += 1
 
     category_breakdown = []
     for cat, amt in sorted(cat_amounts.items(), key=lambda x: x[1], reverse=True):
