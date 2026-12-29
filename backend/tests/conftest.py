@@ -1,4 +1,8 @@
+import atexit
+import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
@@ -10,10 +14,20 @@ from sqlalchemy.pool import StaticPool
 backend_dir = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(backend_dir))
 
+# Point the app at a throwaway database BEFORE anything from `app` is imported:
+# the engine is created at import time, and startup runs migrations against it.
+_test_db_dir = tempfile.mkdtemp(prefix="expense-tracker-tests-")
+atexit.register(shutil.rmtree, _test_db_dir, ignore_errors=True)
+os.environ["DATABASE_URL"] = f"sqlite:///{_test_db_dir}/test.db"
+
 from app.core.database import Base, get_db
 from app.main import app
 from app.models.device import Device
 from app.core.config import settings
+from app.core.database import engine as app_engine
+
+if not str(app_engine.url.database).startswith(_test_db_dir):
+    raise RuntimeError(f"Refusing to run tests against {app_engine.url}")
 
 @pytest.fixture(scope="session")
 def engine():

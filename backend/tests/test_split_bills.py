@@ -1,10 +1,27 @@
 from datetime import datetime
-from fastapi.testclient import TestClient
-from app.main import app
+from app.models.transaction import Transaction
 
-client = TestClient(app)
+def _seed(db, transaction_type="debit", amount_paise=19700, category="Food & Dining", merchant="Swiggy"):
+    txn = Transaction(
+        source="sms",
+        issuer="HDFC",
+        card_type="credit",
+        transaction_type=transaction_type,
+        amount_paise=amount_paise,
+        currency="INR",
+        merchant_raw=merchant,
+        merchant_clean=merchant,
+        category=category,
+        transacted_at_utc=datetime.utcnow(),
+        status="settled"
+    )
+    db.add(txn)
+    db.commit()
+    db.refresh(txn)
+    return txn
 
-def test_split_and_unsplit_transaction():
+def test_split_and_unsplit_transaction(client, db):
+    _seed(db)
     # 1. Fetch transactions list
     txns_res = client.get("/api/v1/transactions")
     assert txns_res.status_code == 200
@@ -42,17 +59,9 @@ def test_split_and_unsplit_transaction():
     assert unsplit_data["is_split"] is False
     assert unsplit_data["reimbursable_inr"] == 0.0
 
-def test_mark_and_dismiss_repayment():
-    txns_res = client.get("/api/v1/transactions")
-    assert txns_res.status_code == 200
-    txns = txns_res.json()
-    
-    # Find any credit transaction
-    credit_txn = next((t for t in txns if t["transaction_type"] == "credit"), None)
-    if not credit_txn:
-        return
-    
-    txn_id = credit_txn["id"]
+def test_mark_and_dismiss_repayment(client, db):
+    txn_id = _seed(db, transaction_type="credit", category="Transfers", merchant="Sample Person").id
+
     # 1. Mark as repayment
     rep_res = client.post(f"/api/v1/transactions/{txn_id}/repayment")
     assert rep_res.status_code == 200
@@ -63,14 +72,10 @@ def test_mark_and_dismiss_repayment():
     # 2. Dismiss repayment
     dis_res = client.post(f"/api/v1/transactions/{txn_id}/dismiss_repayment")
     assert dis_res.status_code == 200
-    dis_data = dis_res.json()
-    assert dis_data["needs_review"] is False
+    assert dis_res.json()["needs_review"] is False
 
-    # Restore original category
-    orig_cat = credit_txn.get("category") or "Transfers"
-    client.post(f"/api/v1/categories/{txn_id}/categorize", json={"category": orig_cat})
-
-def test_transaction_dev_notes():
+def test_transaction_dev_notes(client, db):
+    _seed(db)
     txns = client.get("/api/v1/transactions").json()
     assert len(txns) > 0
     txn_id = txns[0]["id"]
@@ -90,5 +95,3 @@ def test_transaction_dev_notes():
     clear_res = client.post(f"/api/v1/transactions/{txn_id}/notes", json={"notes": ""})
     assert clear_res.status_code == 200
     assert clear_res.json()["notes"] is None
-
-
