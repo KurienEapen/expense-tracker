@@ -23,7 +23,7 @@ def ingest_message(
     db: Session = Depends(get_db),
     device: Device = Depends(authenticate_device)
 ):
-    # 0. Enforce data collection cutoff date (ignore all pre-October 2026 data)
+    # 0. Enforce data collection cutoff date (ignore everything before it)
     received_utc = datetime.utcfromtimestamp(payload.received_at_ms / 1000.0)
     cutoff = datetime.fromisoformat(settings.DATA_COLLECTION_START_DATE)
     if received_utc < cutoff:
