@@ -1,9 +1,9 @@
 {
-  "name": "AdultMoney",
-  "short_name": "AdultMoney",
-  "description": "Personal Expense Intelligence & Auto-Categorization",
+  "name": "Passbook",
+  "short_name": "Passbook",
+  "description": "Your personal expense tracker",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090D16",
-  "theme_color": "#090D16"
+  "background_color": "#f6f6f4",
+  "theme_color": "#f6f6f4"
 }

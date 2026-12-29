@@ -7,7 +7,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    PROJECT_NAME: str = "AdultMoney"
+    PROJECT_NAME: str = "Passbook"
     VERSION: str = "0.1.0"
     API_V1_STR: str = "/api/v1"
     

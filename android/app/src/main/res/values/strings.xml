@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Expense Companion</string>
+    <string name="app_name">Passbook</string>
     <string name="notification_service_label">Expense Tracker Notification Capture</string>
     <string name="outbox_pending_count">%1$d messages queued</string>
     <string name="server_url_label">Backend Base URL</string>

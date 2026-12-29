@@ -1,6 +1,6 @@
-// AdultMoney Web PWA Dashboard Logic
+// Passbook dashboard logic
 
-// Authored SVG Icons Registry (Impeccable Design Standard: No raw emojis for UI icons)
+// Icons
 const SVG_ICONS = {
   trip: `<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 6V4a2 2 0 012-2h2a2 2 0 012 2v2m4 0H5a2 2 0 00-2 2v11a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2zM9 12v4m6-4v4"/></svg>`,
   tag: `<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>`,
@@ -133,8 +133,8 @@ function handleHashRouting() {
 
 
 function initAppTitle() {
-  const title = (window.APP_CONFIG && window.APP_CONFIG.APP_TITLE) ? window.APP_CONFIG.APP_TITLE : "AdultMoney";
-  document.title = `${title} — Personal Expense Intelligence`;
+  const title = (window.APP_CONFIG && window.APP_CONFIG.APP_TITLE) ? window.APP_CONFIG.APP_TITLE : "Passbook";
+  document.title = title;
   const brandEl = document.getElementById('brandTitle');
   if (brandEl) brandEl.textContent = title;
 }
@@ -148,34 +148,34 @@ function debounceSearch() {
 }
 
 function showSection(sectionId) {
-  const sections = ['sectionDashboard', 'sectionTransactions', 'sectionReview', 'sectionBudgets', 'sectionAnalytics', 'sectionTags'];
+  const sections = ['sectionDashboard', 'sectionTransactions', 'sectionReview', 'sectionBudgets', 'sectionAnalytics', 'sectionTags', 'sectionUpload'];
   const titleMap = {
-    'dashboard': 'Dashboard',
-    'transactions': 'All Transactions',
-    'analytics': 'Monthly Analytics & Category Trends',
-    'budgets': 'Budgets & Custom Rules',
-    'review': '1-Tap Ambiguity Review Queue',
-    'upload': 'Statement Import',
-    'tags': 'Trips & Expense Tags'
+    'dashboard': 'Overview',
+    'transactions': 'Transactions',
+    'analytics': 'Trends',
+    'budgets': 'Budgets & rules',
+    'review': 'Review',
+    'upload': 'Import',
+    'tags': 'Trips & tags'
   };
 
-  document.getElementById('pageTitle').textContent = titleMap[sectionId] || 'Dashboard';
+  document.getElementById('pageTitle').textContent = titleMap[sectionId] || 'Overview';
+  // The period only changes the overview and the transaction list
+  document.getElementById('periodBar').style.display = ['dashboard', 'transactions'].includes(sectionId) ? 'flex' : 'none';
 
   sections.forEach(id => {
     const el = document.getElementById(id);
-    if (el) {
-      if (sectionId === 'upload' && id === 'sectionDashboard') {
-        el.style.display = 'grid';
-      } else {
-        const matches = (id === 'section' + sectionId.charAt(0).toUpperCase() + sectionId.slice(1));
-        el.style.display = matches ? (id === 'sectionDashboard' || id === 'sectionBudgets' ? 'grid' : 'flex') : 'none';
-      }
-    }
+    if (!el) return;
+    const matches = id === 'section' + sectionId.charAt(0).toUpperCase() + sectionId.slice(1);
+    el.style.display = matches ? (id === 'sectionDashboard' || id === 'sectionBudgets' ? 'grid' : 'flex') : 'none';
   });
 
   // Update nav highlight
   document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
   document.querySelectorAll('.mobile-nav-item').forEach(item => item.classList.remove('active'));
+  const navItem = document.querySelector(`.nav-item[href="#${sectionId}"]`);
+  if (navItem) navItem.classList.add('active');
+  window.scrollTo(0, 0);
 
   const mobItem = document.getElementById(`mobNav${sectionId.charAt(0).toUpperCase() + sectionId.slice(1)}`);
   if (mobItem) mobItem.classList.add('active');
@@ -215,26 +215,28 @@ async function loadSummaryStats() {
 
     const money = (v, digits = 0) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: digits }).format(v);
     const choice = document.getElementById('periodSelect').value;
-    const label = document.getElementById('periodSelect').selectedOptions[0].textContent;
-    document.getElementById('spendLabel').textContent = `Total Spent (${label})`;
+    const [from] = periodRange();
+    const monthName = from ? new Date(from).toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'long' }) : '';
+    document.getElementById('spendLabel').textContent =
+      choice === 'all' ? 'Spent, all time' : choice === 'custom' ? 'Spent in these dates' : `Spent in ${monthName}`;
 
     // The budget is monthly, so it only means something for one month
-    if (choice === 'this' || choice === 'last') {
+    const oneMonth = choice === 'this' || choice === 'last';
+    document.getElementById('budgetBlock').style.display = oneMonth ? 'block' : 'none';
+    if (oneMonth) {
       const budgetTotal = (window.APP_CONFIG && window.APP_CONFIG.DEFAULT_BUDGET_INR) ? window.APP_CONFIG.DEFAULT_BUDGET_INR : 180000;
       const left = budgetTotal - data.total_spend_inr;
       document.getElementById('valBudgetRemaining').textContent = left >= 0 ? `${money(left)} left` : `${money(-left)} over`;
-      document.getElementById('valBudgetLabel').textContent = `${money(data.total_spend_inr)} / ${money(budgetTotal)}`;
-      document.getElementById('progressBudgetFill').style.width = `${Math.min(100, (data.total_spend_inr / budgetTotal) * 100)}%`;
-    } else {
-      document.getElementById('valBudgetRemaining').textContent = '—';
-      document.getElementById('valBudgetLabel').textContent = 'Pick a month';
-      document.getElementById('progressBudgetFill').style.width = '0%';
+      document.getElementById('valBudgetLabel').textContent = `Budget ${money(budgetTotal)}`;
+      const fill = document.getElementById('progressBudgetFill');
+      fill.style.width = `${Math.min(100, (data.total_spend_inr / budgetTotal) * 100)}%`;
+      fill.classList.toggle('over', left < 0);
     }
 
     const rows = (data.movements || []).map(m => [`${m.category} (${m.count})`, m.amount_inr]);
     rows.push(['Money received', data.income_inr]);
     document.getElementById('movementList').innerHTML = rows.map(([name, amount]) =>
-      `<div style="display:flex; justify-content:space-between;"><span>${escapeHtml(name)}</span><span>${money(amount, 2)}</span></div>`).join('');
+      `<div class="list-row"><span>${escapeHtml(name)}</span><span>${money(amount, 2)}</span></div>`).join('');
 
     // Net Receivables
     const recFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(data.net_receivables_inr || 0);
@@ -246,11 +248,9 @@ async function loadSummaryStats() {
     const badgeEl = document.getElementById('sidebarReviewCount');
     unreviewedEl.textContent = data.unreviewed_count;
     
-    if (data.unreviewed_count > 0) {
-      badgeEl.textContent = data.unreviewed_count;
-      badgeEl.style.display = 'inline-flex';
-    } else {
-      badgeEl.style.display = 'none';
+    for (const badge of [badgeEl, document.getElementById('mobileReviewCount')]) {
+      badge.textContent = data.unreviewed_count > 99 && badge !== badgeEl ? '99+' : data.unreviewed_count;
+      badge.style.display = data.unreviewed_count > 0 ? 'inline-flex' : 'none';
     }
 
     // Category Breakdown List
@@ -263,7 +263,7 @@ async function loadSummaryStats() {
     console.error('Failed loading stats:', err);
     const catContainer = document.getElementById('categoryBreakdownList');
     if (catContainer) {
-      catContainer.innerHTML = `<div style="color:var(--accent-warning); padding:12px; font-size:12px;">⚠️ Unable to reach the server. Check that it is running, then reload.</div>`;
+      catContainer.innerHTML = `<div class="empty">Unable to reach the server. Check that it is running, then reload.</div>`;
     }
   }
 }
@@ -271,21 +271,20 @@ async function loadSummaryStats() {
 function renderCategoryBreakdown(items) {
   const container = document.getElementById('categoryBreakdownList');
   if (!items || items.length === 0) {
-    container.innerHTML = `<div style="color:var(--text-muted); padding:12px;">No categorized expenses yet.</div>`;
+    container.innerHTML = `<div style="color:var(--text-muted); padding:12px;">Nothing spent in this period.</div>`;
     return;
   }
 
   container.innerHTML = items.slice(0, 6).map(cat => {
     const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(cat.amount_inr);
     return `
-      <div class="category-spend-row">
+      <div class="category-spend-row${cat.category === 'Uncategorized' ? ' uncategorized' : ''}">
         <div class="category-header">
           <span class="category-name" title="${escapeHtml(cat.category)}">${escapeHtml(cat.category)}</span>
-          <span class="category-amount">${formatted} <span class="category-pct">(${cat.percentage}%)</span></span>
+          <span class="category-pct">${cat.percentage}%</span>
+          <span class="category-amount">${formatted}</span>
         </div>
-        <div class="progress-track" style="height:4px; margin-top:0;">
-          <div class="progress-fill" style="width: ${cat.percentage}%;"></div>
-        </div>
+        <div class="progress-track thin"><div class="progress-fill" style="width: ${cat.percentage}%;"></div></div>
       </div>
     `;
   }).join('');
@@ -296,7 +295,7 @@ function renderIssuerBreakdown(items) {
   if (!container) return;
 
   if (!items || items.length === 0) {
-    container.innerHTML = `<div style="color:var(--text-muted); padding:12px;">No card data available.</div>`;
+    container.innerHTML = `<div style="color:var(--text-muted); padding:12px;">No spending in this period.</div>`;
     return;
   }
 
@@ -304,23 +303,17 @@ function renderIssuerBreakdown(items) {
   const issuerSelect = document.getElementById('issuerFilter');
   if (issuerSelect) {
     const currentVal = issuerSelect.value;
-    issuerSelect.innerHTML = `<option value="">All Issuers / Banks</option>` + items.map(i => `<option value="${escapeHtml(i.issuer)}">${escapeHtml(i.issuer)}</option>`).join('');
+    issuerSelect.innerHTML = `<option value="">All accounts</option>` + items.map(i => `<option value="${escapeHtml(i.issuer)}">${escapeHtml(i.issuer)}</option>`).join('');
     if (currentVal) issuerSelect.value = currentVal;
   }
 
   container.innerHTML = items.map(iss => {
     const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(iss.amount_inr);
     return `
-      <div onclick="filterByIssuer(${jsArg(iss.issuer)})" class="issuer-clickable-row" style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-bottom:1px solid var(--border-subtle); cursor:pointer; border-radius:var(--radius-sm); transition:background 0.15s ease;" title="Click to view all ${escapeHtml(iss.issuer)} transactions">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span class="issuer-badge">${escapeHtml(iss.issuer)}</span>
-          <span style="font-size:12px; color:var(--text-muted);">${iss.count} txn${iss.count > 1 ? 's' : ''}</span>
-        </div>
-        <div style="display:flex; align-items:center; gap:6px;">
-          <span style="font-family:var(--font-mono); font-weight:600; color:var(--text-primary);">${formatted}</span>
-          <span style="font-size:12px; color:var(--text-muted);">→</span>
-        </div>
-      </div>
+      <button type="button" onclick="filterByIssuer(${jsArg(iss.issuer)})" class="list-row list-button" title="View ${escapeHtml(iss.issuer)} transactions">
+        <span>${escapeHtml(iss.issuer)} <span class="muted">${iss.count}</span></span>
+        <span>${formatted}</span>
+      </button>
     `;
   }).join('');
 }
@@ -404,7 +397,7 @@ async function loadFullTransactions(append = false) {
 function renderTransactionRow(t, showAction) {
   const merchant = t.merchant_clean || t.merchant_raw || 'Transaction';
   const totalAmountFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr);
-  const dateFormatted = t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const dateFormatted = t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' }) : '';
   const categoryStr = t.category || 'Uncategorized';
   const issuerStr = t.issuer || 'Bank';
 
@@ -435,7 +428,7 @@ function renderTransactionRow(t, showAction) {
     const myShareFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.my_share_inr);
     const recFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.reimbursable_inr);
     splitBadgeHtml = `
-      <div style="font-size:11px; color:var(--accent-primary); margin-top:3px; display:inline-flex; align-items:center; gap:6px; background:rgba(59, 130, 246, 0.08); padding:2px 8px; border-radius:4px; border:1px solid rgba(59, 130, 246, 0.18);">
+      <div style="font-size:11px; color:var(--accent-primary); margin-top:3px; display:inline-flex; align-items:center; gap:6px; background:var(--accent-soft); padding:2px 8px; border-radius:4px; ">
         <span style="display:inline-flex; align-items:center; gap:4px;">${SVG_ICONS.split} Split (${escapeHtml(t.split_ratio_label)}): My Share ${myShareFormatted} • Owed ${recFormatted}</span>
         <button onclick="unsplitTransaction(${t.id})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:11px; font-weight:600; padding:0 2px;" title="Cancel Split">✕</button>
       </div>
@@ -456,16 +449,16 @@ function renderTransactionRow(t, showAction) {
     const cp = t.counterparty || merchant;
     repaymentBadgeHtml = `
       <div style="margin-top:4px;">
-        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:rgba(16, 185, 129, 0.12); color:#10B981; border:1px solid rgba(16, 185, 129, 0.35); border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" title="Mark as Repayment from ${escapeHtml(cp)}">
-          💰 Repayment from ${escapeHtml(cp)}?
+        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:var(--accent-soft); color:var(--accent-primary); border:1px solid var(--border-strong); border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" title="Mark as Repayment from ${escapeHtml(cp)}">
+          Repayment from ${escapeHtml(cp)}?
         </button>
       </div>
     `;
   } else if (categoryStr.toLowerCase() === 'repayments' || categoryStr.toLowerCase() === 'repayment') {
     const cp = t.counterparty || merchant;
     repaymentBadgeHtml = `
-      <div style="font-size:11px; color:#10B981; margin-top:3px; display:inline-flex; align-items:center; gap:4px; background:rgba(16, 185, 129, 0.08); padding:2px 8px; border-radius:4px; border:1px solid rgba(16, 185, 129, 0.2);">
-        🤝 Repayment (${escapeHtml(cp)})
+      <div style="font-size:11px; color:var(--accent-primary); margin-top:3px;">
+        Repayment (${escapeHtml(cp)})
       </div>
     `;
   }
@@ -493,10 +486,10 @@ function renderTransactionRow(t, showAction) {
 
   let actionButtonsHtml = '';
   if (t.is_repayment_candidate) {
-    actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid #10B981; background:rgba(16, 185, 129, 0.12); color:#10B981; cursor:pointer;" onclick="promptRepaymentModal(${t.id})" title="Mark as Repayment">💰</button>`;
+    actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border-strong); background:var(--accent-soft); color:var(--accent-primary); cursor:pointer;" onclick="promptRepaymentModal(${t.id})" title="Mark as Repayment">₹</button>`;
   }
   if (isSplittable && !t.is_split) {
-    actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border-subtle); background:var(--bg-app); cursor:pointer;" onclick="toggleTxnSplitControls(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`;
+    actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:none; cursor:pointer;" onclick="toggleTxnSplitControls(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`;
   }
   if (showAction) {
     actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; margin-left:4px;" onclick="dismissTxnDirect(${t.id})" title="Dismiss as Non-Expense"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>`;
@@ -508,9 +501,9 @@ function renderTransactionRow(t, showAction) {
     const notePreview = hasNote ? (t.notes.length > 25 ? t.notes.substring(0, 22) + '...' : t.notes) : '';
     debugButtonsHtml = `
       <div style="display:inline-flex; align-items:center; gap:4px; margin-top:4px;">
-        <button onclick="openRawMessageDebug(${t.id})" class="btn-debug-action" title="Inspect Raw Inbound SMS/Payload & Parser Diagnostics">🔍 Raw</button>
+        <button onclick="openRawMessageDebug(${t.id})" class="btn-debug-action" title="Inspect Raw Inbound SMS/Payload & Parser Diagnostics">Raw</button>
         <button onclick="openDevNotesModal(${t.id})" class="btn-debug-action btn-debug-notes ${hasNote ? 'debug-has-note' : ''}" title="${hasNote ? 'Edit Notes: ' + escapeHtml(t.notes) : 'Add Classification Feedback Note'}">
-          📝 ${hasNote ? 'Note: ' + escapeHtml(notePreview) : 'Dev Note'}
+          ${hasNote ? 'Note: ' + escapeHtml(notePreview) : 'Add note'}
         </button>
       </div>
     `;
@@ -526,11 +519,11 @@ function renderTransactionRow(t, showAction) {
         ${tagsHtml}
         ${debugButtonsHtml}
       </td>
-      <td><span class="chip" style="min-height:26px; padding:2px 8px; font-size:11px; margin:0; display:inline-flex; align-items:center;">${escapeHtml(categoryStr)}</span></td>
-      <td><span class="issuer-badge">${escapeHtml(issuerStr)}</span></td>
-      <td style="font-size:12px; color:var(--text-muted);">${dateFormatted}</td>
-      <td class="amount-text">${totalAmountFormatted}</td>
-      <td>${actionButtonsHtml}</td>
+      <td>${escapeHtml(categoryStr)}</td>
+      <td>${escapeHtml(issuerStr)}</td>
+      <td class="nowrap">${dateFormatted}</td>
+      <td class="amount-text num${isCredit ? ' credit' : ''}">${isCredit ? '+' : ''}${totalAmountFormatted}</td>
+      <td class="actions">${actionButtonsHtml}</td>
     </tr>
   `;
 }
@@ -556,7 +549,7 @@ function renderMobileTransactionCard(t) {
     const myShareFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.my_share_inr);
     const recFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.reimbursable_inr);
     splitControlsHtml = `
-      <div style="font-size:11px; color:var(--accent-primary); margin-top:6px; display:flex; justify-content:space-between; align-items:center; background:rgba(59, 130, 246, 0.08); padding:4px 8px; border-radius:var(--radius-sm); border:1px solid rgba(59, 130, 246, 0.18);">
+      <div style="font-size:11px; color:var(--accent-primary); margin-top:6px; display:flex; justify-content:space-between; align-items:center; background:var(--accent-soft); padding:4px 8px; border-radius:var(--radius-sm); ">
         <span style="display:inline-flex; align-items:center; gap:4px;">${SVG_ICONS.split} Split: My Share ${myShareFormatted} | Owed ${recFormatted}</span>
         <button onclick="unsplitTransaction(${t.id})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:11px; font-weight:600;">✕ Unsplit</button>
       </div>
@@ -601,16 +594,16 @@ function renderMobileTransactionCard(t) {
     const cp = t.counterparty || merchant;
     mobRepaymentBadgeHtml = `
       <div style="margin-top:4px;">
-        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:rgba(16, 185, 129, 0.12); color:#10B981; border:1px solid rgba(16, 185, 129, 0.35); border-radius:4px; cursor:pointer;" title="Mark as Repayment from ${escapeHtml(cp)}">
-          💰 Repayment from ${escapeHtml(cp)}?
+        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:var(--accent-soft); color:var(--accent-primary); border:1px solid var(--border-strong); border-radius:4px; cursor:pointer;" title="Mark as Repayment from ${escapeHtml(cp)}">
+          Repayment from ${escapeHtml(cp)}?
         </button>
       </div>
     `;
   } else if (categoryStr.toLowerCase() === 'repayments' || categoryStr.toLowerCase() === 'repayment') {
     const cp = t.counterparty || merchant;
     mobRepaymentBadgeHtml = `
-      <div style="font-size:11px; color:#10B981; margin-top:3px; display:inline-flex; align-items:center; gap:4px; background:rgba(16, 185, 129, 0.08); padding:2px 8px; border-radius:4px; border:1px solid rgba(16, 185, 129, 0.2);">
-        🤝 Repayment (${escapeHtml(cp)})
+      <div style="font-size:11px; color:var(--accent-primary); margin-top:3px;">
+        Repayment (${escapeHtml(cp)})
       </div>
     `;
   }
@@ -620,11 +613,11 @@ function renderMobileTransactionCard(t) {
     const hasNote = Boolean(t.notes);
     mobDebugHtml = `
       <div style="display:flex; align-items:center; gap:6px; margin-top:6px; padding-top:4px; border-top:1px dashed var(--border-subtle);">
-        <button onclick="openRawMessageDebug(${t.id})" class="btn-debug-action" style="font-size:10px;">🔍 Raw</button>
+        <button onclick="openRawMessageDebug(${t.id})" class="btn-debug-action" style="font-size:10px;">Raw</button>
         <button onclick="openDevNotesModal(${t.id})" class="btn-debug-action btn-debug-notes ${hasNote ? 'debug-has-note' : ''}" style="font-size:10px;">
-          📝 ${hasNote ? 'Edit Note' : 'Dev Note'}
+          ${hasNote ? 'Edit Note' : 'Add note'}
         </button>
-        ${hasNote ? `<span style="font-size:10px; color:#F59E0B; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:140px;">${escapeHtml(t.notes)}</span>` : ''}
+        ${hasNote ? `<span style="font-size:10px; color:var(--accent-warning); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:140px;">${escapeHtml(t.notes)}</span>` : ''}
       </div>
     `;
   }
@@ -637,12 +630,11 @@ function renderMobileTransactionCard(t) {
           ${locationBadgeHtml}
           ${mobRepaymentBadgeHtml}
         </span>
-        <span class="mobile-txn-amount">${amountFormatted}</span>
+        <span class="mobile-txn-amount${isCredit ? ' credit' : ''}">${isCredit ? '+' : ''}${amountFormatted}</span>
       </div>
       <div class="mobile-txn-bottom">
         <div class="mobile-txn-tags">
-          <span class="chip" style="min-height:24px; padding:2px 8px; font-size:11px;">${escapeHtml(categoryStr)}</span>
-          <span class="issuer-badge">${escapeHtml(issuerStr)}</span>
+          <span>${escapeHtml(categoryStr)} · ${escapeHtml(issuerStr)}</span>
           ${mobScissorBtn}
         </div>
         <span>${dateFormatted}</span>
@@ -665,15 +657,11 @@ async function loadUnreviewedQueue() {
     const container = document.getElementById('unreviewedCardsContainer');
     const badge = document.getElementById('reviewQueueBadge');
 
-    badge.textContent = `${items.length} Pending`;
+    badge.textContent = `${items.length} to review`;
 
     if (!items || items.length === 0) {
       container.innerHTML = `
-        <div style="text-align:center; padding:40px; color:var(--text-muted); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-lg);">
-          <div style="font-size:32px; margin-bottom:8px;">🎉</div>
-          <div style="font-weight:600; color:var(--text-primary);">All Caught Up!</div>
-          <div style="font-size:12px; margin-top:4px;">No transactions currently require manual review.</div>
-        </div>
+        <div class="empty">Nothing to review. Every transaction has a category.</div>
       `;
       return;
     }
@@ -705,7 +693,7 @@ async function loadUnreviewedQueue() {
               ${splitNotice}
             </div>
             <div style="display:flex; align-items:center; gap:12px;">
-              <span style="font-family:var(--font-mono); font-weight:700; font-size:18px; color:var(--accent-primary);">${amountFormatted}</span>
+              <span style="font-weight:600; font-size:17px;">${amountFormatted}</span>
               <button class="btn-icon-only" onclick="dismissUnreviewed(${t.id})" title="Dismiss as Non-Expense">
                 <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
               </button>
@@ -715,12 +703,12 @@ async function loadUnreviewedQueue() {
           ${rawText ? `<div style="font-size:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:10px; color:var(--text-secondary); line-height:1.4;">${escapeHtml(rawText)}</div>` : ''}
 
           ${t.is_repayment_candidate ? `
-            <div style="background:rgba(16, 185, 129, 0.1); border:1px solid rgba(16, 185, 129, 0.28); border-radius:var(--radius-sm); padding:8px 12px; margin:4px 0; display:flex; justify-content:space-between; align-items:center;">
+            <div style="background:var(--accent-soft); border-radius:var(--radius-sm); padding:8px 12px; margin:4px 0; display:flex; justify-content:space-between; align-items:center;">
               <div>
-                <span style="font-weight:600; font-size:12px; color:#10B981;">💰 Potential Repayment from ${escapeHtml(t.counterparty || merchant)}</span>
+                <span style="font-weight:600; font-size:12px;">Potential Repayment from ${escapeHtml(t.counterparty || merchant)}</span>
                 <div style="font-size:11px; color:var(--text-muted);">Incoming transfer of ${amountFormatted}. Was this a repayment?</div>
               </div>
-              <button onclick="promptRepaymentModal(${t.id})" class="btn btn-primary" style="background:#10B981; border-color:#10B981; color:#fff; font-size:12px; height:28px; padding:0 12px; cursor:pointer;">✅ Mark Repayment</button>
+              <button onclick="promptRepaymentModal(${t.id})" class="btn btn-primary" style="font-size:12px; height:28px; padding:0 12px; cursor:pointer;">Mark repayment</button>
             </div>
           ` : ''}
 
@@ -732,13 +720,13 @@ async function loadUnreviewedQueue() {
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Travel & Commute')">Travel</button>
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Fuel')">Fuel</button>
               <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Loans')">Loans</button>
-              <button class="chip" onclick="promptCustomCategoryForTxn(${t.id})" style="border-style:dashed; color:var(--text-secondary);" title="Assign Custom or Another Category">+ More</button>
+              <button class="chip" onclick="promptCustomCategoryForTxn(${t.id})" style="border-style:dashed; color:var(--text-secondary);" title="Assign Custom or Another Category">Other…</button>
             </div>
             
             <div style="display:flex; align-items:center; gap:4px; margin-left:auto;">
               <span style="font-size:11px; color:var(--text-muted);">Split:</span>
-              <button onclick="splitTransactionPreset(${t.id}, '1/2', ${t.amount_inr})" class="chip" style="min-height:24px; padding:2px 8px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);">½ (50%)</button>
-              <button onclick="splitTransactionPreset(${t.id}, '1/3', ${t.amount_inr})" class="chip" style="min-height:24px; padding:2px 8px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);">⅓ (33%)</button>
+              <button onclick="splitTransactionPreset(${t.id}, '1/2', ${t.amount_inr})" class="chip" style="min-height:24px; padding:2px 8px; font-size:11px; ">½</button>
+              <button onclick="splitTransactionPreset(${t.id}, '1/3', ${t.amount_inr})" class="chip" style="min-height:24px; padding:2px 8px; font-size:11px; ">⅓</button>
               <button onclick="promptCustomSplit(${t.id}, ${t.amount_inr})" class="chip" style="min-height:24px; padding:2px 8px; font-size:11px;">Custom</button>
             </div>
           </div>
@@ -823,7 +811,7 @@ async function loadCategoryCatalog() {
     const filterSelect = document.getElementById('categoryFilter');
     if (filterSelect) {
       const curVal = filterSelect.value;
-      filterSelect.innerHTML = `<option value="">All Categories</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      filterSelect.innerHTML = `<option value="">All categories</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
       if (curVal && list.includes(curVal)) filterSelect.value = curVal;
     }
 
@@ -848,9 +836,9 @@ async function loadCategoryCatalog() {
         const isCustom = customMap.has(c.toLowerCase());
         const customObj = isCustom ? customMap.get(c.toLowerCase()) : null;
         const badge = isCustom
-          ? `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:rgba(99, 102, 241, 0.15); color:var(--accent-primary); padding:1px 6px; border-radius:4px; margin-left:4px;">Custom</span>
+          ? `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:var(--accent-soft); color:var(--accent-primary); padding:1px 6px; border-radius:4px; margin-left:4px;">Custom</span>
              <button onclick="promptDeleteCustomCategory(${customObj.id}, ${jsArg(c)})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:12px; font-weight:700; padding:0 2px; margin-left:4px; display:inline-flex; align-items:center;" title="Delete Custom Category">✕</button>`
-          : `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:rgba(255, 255, 255, 0.05); color:var(--text-muted); padding:1px 6px; border-radius:4px; margin-left:4px;">Standard</span>`;
+          : `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:var(--bg-app); color:var(--text-muted); padding:1px 6px; border-radius:4px; margin-left:4px;">Standard</span>`;
         return `
           <div class="chip" style="min-height:30px; padding:4px 10px; font-size:12px; display:inline-flex; align-items:center; gap:4px; background:var(--bg-surface); border:1px solid var(--border-subtle);">
             <span>${escapeHtml(c)}</span>
@@ -1146,7 +1134,7 @@ async function uploadStatementFile(file) {
       const data = await res.json();
       if (statusEl) {
         statusEl.style.color = 'var(--accent-success)';
-        statusEl.textContent = `✓ Ingested ${data.ingested_count} records from ${data.filename}`;
+        statusEl.textContent = `Imported ${data.ingested_count} records from ${data.filename}`;
       }
       loadSummaryStats();
       loadRecentTransactions();
@@ -1260,7 +1248,6 @@ function renderOverallCategoryDonut(categories) {
     return `
       <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--border-subtle);">
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="width:10px; height:10px; border-radius:50%; background-color:${cat.color_hex}; display:inline-block;"></span>
           <span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHtml(cat.category)}</span>
         </div>
         <div style="font-family:var(--font-mono); font-size:13px; color:var(--text-secondary);">
@@ -1438,7 +1425,7 @@ async function populateTagFilter() {
     if (!select) return;
 
     const currentVal = select.value;
-    select.innerHTML = '<option value="">All Tags / Trips</option>' + allTagsCache.map(t => `
+    select.innerHTML = '<option value="">All tags</option>' + allTagsCache.map(t => `
       <option value="${escapeHtml(t.name)}">${escapeHtml(t.name)}</option>
     `).join('');
 
@@ -1863,15 +1850,15 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
           <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted);">Inbound Transfer</div>
           <div style="font-weight:600; font-size:14px; color:var(--text-primary); margin-top:2px;">${escapeHtml(counterparty)}</div>
         </div>
-        <div style="font-family:var(--font-mono); font-size:18px; font-weight:700; color:#10B981;">
+        <div style="font-family:var(--font-mono); font-size:18px; font-weight:600; color:var(--accent-primary);">
           +${formattedAmount}
         </div>
       </div>
       <p style="margin:0; font-size:13px; color:var(--text-secondary); line-height:1.5;">
         You received <strong>${formattedAmount}</strong> from <strong>${escapeHtml(counterparty)}</strong>. Is this a repayment for money owed to you?
       </p>
-      <div style="font-size:12px; color:var(--text-muted); padding:8px 10px; background:rgba(16, 185, 129, 0.08); border-left:3px solid #10B981; border-radius:0 4px 4px 0;">
-        💡 Marking this as Repayment will offset your <strong>Group Receivables Pool</strong> and ensure this credit does not distort expense totals.
+      <div style="font-size:12px; color:var(--text-muted); padding:8px 10px; background:var(--accent-soft); border-radius:var(--radius-sm);">
+        Marking this as Repayment will offset your <strong>amount owed to you</strong> and ensure this credit does not distort expense totals.
       </div>
     </div>
   `;
@@ -1883,7 +1870,7 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
       const res = await fetch(`/api/v1/transactions/${txnId}/repayment`, { method: 'POST' });
       if (!res.ok) throw new Error('Failed to mark repayment');
       closeRepaymentDialog();
-      showToast(`✅ Marked ${formattedAmount} from ${counterparty} as Repayment`, 'success');
+      showToast(`Marked ${formattedAmount} from ${counterparty} as Repayment`, 'success');
       await loadSummaryStats();
       await loadRecentTransactions();
       await loadFullTransactions();
@@ -1895,7 +1882,7 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
       showToast('Error marking repayment: ' + e.message, 'danger');
     } finally {
       confirmBtn.disabled = false;
-      confirmBtn.textContent = '✅ Mark as Repayment';
+      confirmBtn.textContent = 'Mark as repayment';
     }
   };
 
@@ -1964,7 +1951,7 @@ function toggleDebugMode(explicitState) {
   if (revSec && revSec.style.display !== 'none') {
     loadUnreviewedQueue();
   }
-  showToast(next ? '🛠️ Developer Debug Mode Enabled' : 'Debug Mode Disabled', 'info');
+  showToast(next ? 'Developer mode on' : 'Developer mode off', 'info');
 }
 
 function updateDebugModeUI() {
@@ -2046,7 +2033,7 @@ function copyRawMessageText() {
     return;
   }
   navigator.clipboard.writeText(currentDebugTxn.raw_body).then(() => {
-    showToast('📋 Copied raw message to clipboard', 'success');
+    showToast('Copied raw message to clipboard', 'success');
   }).catch(() => {
     showToast('Failed to copy to clipboard', 'danger');
   });
@@ -2119,7 +2106,7 @@ async function saveDevNotes() {
     updateCache(unreviewedCache);
 
     closeDevNotesModal();
-    showToast(noteText ? '📝 Dev note saved for classification tuning' : 'Note cleared', 'success');
+    showToast(noteText ? 'Note saved' : 'Note cleared', 'success');
     await loadRecentTransactions();
     const txSec = document.getElementById('sectionTransactions');
     if (txSec && txSec.style.display !== 'none') {
@@ -2129,7 +2116,7 @@ async function saveDevNotes() {
     showToast('Error saving note: ' + err.message, 'danger');
   } finally {
     btn.disabled = false;
-    btn.textContent = '💾 Save Notes';
+    btn.textContent = 'Save note';
   }
 }
 

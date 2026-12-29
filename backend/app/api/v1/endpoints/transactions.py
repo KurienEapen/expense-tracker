@@ -330,7 +330,7 @@ def export_transactions_csv(
         ])
 
     output.seek(0)
-    filename = f"AdultMoney_Export_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv"
+    filename = f"Passbook_Export_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv"
     return StreamingResponse(
         io.BytesIO(output.getvalue().encode("utf-8")),
         media_type="text/csv",

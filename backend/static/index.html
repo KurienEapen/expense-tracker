@@ -2,15 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#090D16">
-  <meta name="description" content="AdultMoney - Personal Expense Intelligence & Auto-Categorization">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=20261002_03">
-  <script src="/config.js?v=20261002_03"></script>
-  <title>AdultMoney — Personal Expense Intelligence</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Passbook: your personal expense tracker">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/styles.css?v=20261229_passbook">
+  <script src="/config.js?v=20261229_passbook"></script>
+  <title>Passbook</title>
 </head>
 <body>
   <div class="app-container">
@@ -19,14 +18,13 @@
     <aside class="sidebar">
       <div class="brand-header">
         <div class="brand-icon">₹</div>
-        <span class="brand-name" id="brandTitle">AdultMoney</span>
+        <span class="brand-name" id="brandTitle">Passbook</span>
       </div>
 
       <nav class="nav-group">
-        <div class="nav-label">Overview</div>
         <a class="nav-item active" href="#dashboard" onclick="showSection('dashboard')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 5a1 1 0 011-1h4a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v2a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zM14 13a1 1 0 011-1h4a1 1 0 011 1v6a1 1 0 01-1 1h-4a1 1 0 01-1-1v-6z"/></svg>
-          Dashboard
+          Overview
         </a>
         <a class="nav-item" href="#transactions" onclick="showSection('transactions')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
@@ -34,73 +32,67 @@
         </a>
         <a class="nav-item" href="#review" onclick="showSection('review')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          Review Queue <span id="sidebarReviewCount" class="status-pill status-pending" style="margin-left:auto; display:none;">0</span>
+          Review <span id="sidebarReviewCount" class="nav-count" style="display:none;">0</span>
         </a>
         <a class="nav-item" href="#analytics" onclick="showSection('analytics')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-          Analytics & Trends
+          Trends
         </a>
         <a class="nav-item" href="#tags" onclick="showSection('tags')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
-          Trips & Tags
+          Trips & tags
         </a>
         <a class="nav-item" href="#budgets" onclick="showSection('budgets')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          Budgets & Rules
+          Budgets & rules
         </a>
       </nav>
 
-      <nav class="nav-group">
-        <div class="nav-label">Data & Export</div>
+      <nav class="nav-group nav-group-foot">
         <a class="nav-item" href="#upload" onclick="showSection('upload')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
-          Upload Statement
+          Import statement
         </a>
         <a class="nav-item" href="/api/v1/transactions/export/csv" target="_blank">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
           Export CSV
         </a>
-        <a class="nav-item" href="/companion.apk" download="AdultMoney-Companion.apk" title="Download latest Android Companion APK">
+        <a class="nav-item" href="/companion.apk" download="Passbook.apk" title="Download the Android app">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-          Companion APK
+          Android app
         </a>
+        <button type="button" id="btnDebugModeToggle" onclick="toggleDebugMode()" class="btn-debug-toggle" title="Show raw messages and notes on each transaction">
+          <span>Developer mode</span>
+          <span id="debugModeStatusBadge" class="debug-badge-pill">OFF</span>
+        </button>
       </nav>
     </aside>
 
     <!-- Main Content Stream -->
     <main class="main-content">
       
-      <!-- Top App Bar -->
       <header class="top-bar">
-        <h1 class="top-bar-title" id="pageTitle">Dashboard</h1>
-        <div style="display:flex; align-items:center; gap:12px;">
-          <!-- Dev Debug Mode Toggle -->
-          <button id="btnDebugModeToggle" onclick="toggleDebugMode()" class="btn-debug-toggle" title="Toggle Developer Debug Mode (Inspect raw SMS/Notification payloads & add classification notes)">
-            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-            <span>Debug Mode</span>
-            <span id="debugModeStatusBadge" class="debug-badge-pill">OFF</span>
-          </button>
-          <a href="/api/v1/transactions/export/csv" target="_blank" class="btn btn-secondary" style="height:36px; padding:0 12px; font-size:12px;">
-            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            Export CSV
-          </a>
-          <div class="sync-badge">
-            <span class="sync-dot"></span>
-            <span id="syncStatusText">Synced</span>
-          </div>
+        <h1 class="top-bar-title" id="pageTitle">Overview</h1>
+        <div id="periodBar" class="period-bar">
+          <select id="periodSelect" class="input-control" onchange="onPeriodChange()" aria-label="Period">
+            <option value="this">This month</option>
+            <option value="last">Last month</option>
+            <option value="all">All time</option>
+            <option value="custom">Custom dates</option>
+          </select>
+          <span id="customRange" style="display:none;">
+            <input type="date" id="periodFrom" class="input-control" onchange="onPeriodChange()" aria-label="From date">
+            <input type="date" id="periodTo" class="input-control" onchange="onPeriodChange()" aria-label="To date">
+          </span>
         </div>
       </header>
 
       <!-- Content Container -->
       <div class="content-area">
         
-        <!-- Dev Debug Active Banner -->
         <div id="debugModeBanner" class="debug-mode-banner" style="display:none;">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:14px;">🛠️</span>
-            <span><strong>Development Debug Mode Active:</strong> Raw inbound SMS/Notification inspection and classification feedback notes are enabled on transactions.</span>
-          </div>
-          <button onclick="toggleDebugMode(false)" class="btn-debug-dismiss" title="Exit Debug Mode">Turn Off</button>
+          <span>Developer mode is on: transactions show their raw message and notes.</span>
+          <button onclick="toggleDebugMode(false)" class="btn-debug-dismiss">Turn off</button>
         </div>
 
         <!-- Active Trip Status Strip -->
@@ -112,165 +104,108 @@
             <div>
               <div class="trip-banner-title">
                 <span id="activeTripName">Trip Name</span>
-                <span class="status-pill status-cleared"><span class="pulse-dot"></span> Live Trip Mode</span>
+                <span class="status-pill status-cleared">On now</span>
               </div>
               <div class="trip-banner-dates" id="activeTripDates">Auto-tagging incoming expenses</div>
             </div>
           </div>
           <div class="trip-banner-actions">
-            <button class="btn btn-secondary" style="height:32px; padding:0 12px; font-size:12px;" onclick="viewActiveTripTransactions()">View in Ledger</button>
+            <button class="btn btn-secondary" style="height:32px; padding:0 12px; font-size:12px;" onclick="viewActiveTripTransactions()">View transactions</button>
             <button class="btn btn-secondary" style="height:32px; padding:0 10px; font-size:12px;" onclick="showSection('tags')">Manage</button>
           </div>
         </div>
 
-        <!-- Period Picker -->
-        <div id="periodBar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
-          <select id="periodSelect" class="input-control" style="width:180px;" onchange="onPeriodChange()" aria-label="Period">
-            <option value="this">This month</option>
-            <option value="last">Last month</option>
-            <option value="all">All time</option>
-            <option value="custom">Custom dates</option>
-          </select>
-          <span id="customRange" style="display:none; gap:8px; align-items:center;">
-            <input type="date" id="periodFrom" class="input-control" onchange="onPeriodChange()" aria-label="From date">
-            <input type="date" id="periodTo" class="input-control" onchange="onPeriodChange()" aria-label="To date">
-          </span>
-        </div>
-
-        <!-- Metrics Row -->
-        <div class="metrics-grid">
-          <div class="metric-card">
-            <div class="metric-label">
-              <span id="spendLabel">Total Spent (This Month)</span>
-              <span id="spendChangeBadge" style="color:var(--accent-success); font-weight:600;">Active</span>
-            </div>
-            <div class="metric-value" id="valTotalSpend">₹0.00</div>
-          </div>
-
-          <div class="metric-card">
-            <div class="metric-label">
-              <span>Monthly Budget Burn</span>
-              <span id="valBudgetLabel" style="font-family:var(--font-mono); color:var(--text-secondary);">₹0 / ₹1.8L</span>
-            </div>
-            <div class="metric-value" id="valBudgetRemaining">₹1,80,000</div>
-            <div class="progress-track">
-              <div class="progress-fill" id="progressBudgetFill" style="width: 0%;"></div>
-            </div>
-          </div>
-
-          <div class="metric-card" onclick="showSection('review')" style="cursor:pointer;">
-            <div class="metric-label">
-              <span>Pending Ambiguous Review</span>
-              <span style="color:var(--accent-warning);">Action Needed</span>
-            </div>
-            <div class="metric-value" id="valUnreviewedCount" style="color:var(--accent-warning);">0</div>
-          </div>
-
-          <div class="metric-card">
-            <div class="metric-label">
-              <span>Group Receivables Pool</span>
-              <span style="color:var(--accent-primary); font-weight:600;">Owed Back</span>
-            </div>
-            <div class="metric-value" id="valNetReceivables" style="color:var(--accent-primary);">₹0</div>
-          </div>
-        </div>
-
-        <!-- Dashboard Two-Column Grid -->
         <div class="dashboard-grid" id="sectionDashboard">
-          
-          <!-- Left Main Feed: Category Breakdown & Transactions -->
-          <div style="display:flex; flex-direction:column; gap:24px;">
-            
-            <!-- Category Spend Distribution -->
-            <div class="panel">
-              <div class="panel-header">
-                <h2 class="panel-title">Category Spend Breakdown</h2>
-              </div>
-              <div id="categoryBreakdownList" style="display:flex; flex-direction:column; gap:10px;">
-                <div style="color:var(--text-muted);">Loading categories...</div>
+          <section class="panel summary">
+            <div class="summary-main">
+              <div class="summary-label" id="spendLabel">Spent this month</div>
+              <div class="summary-value" id="valTotalSpend">₹0.00</div>
+              <div id="budgetBlock">
+                <div class="progress-track"><div class="progress-fill" id="progressBudgetFill" style="width:0%;"></div></div>
+                <div class="summary-budget"><span id="valBudgetRemaining"></span><span id="valBudgetLabel"></span></div>
               </div>
             </div>
-
-            <div class="panel">
-              <div class="panel-header">
-                <h2 class="panel-title">Not Counted As Spending</h2>
+            <div class="summary-side">
+              <a class="summary-row" href="#review">
+                <span>Need a category</span>
+                <span class="summary-row-value"><strong id="valUnreviewedCount">0</strong> Review →</span>
+              </a>
+              <div class="summary-row">
+                <span>Owed to you</span>
+                <strong id="valNetReceivables">₹0</strong>
               </div>
-              <div id="movementList" style="display:flex; flex-direction:column; gap:8px; font-size:13px;"></div>
             </div>
+          </section>
 
-            <!-- Recent Transactions Table -->
-            <div class="panel">
+          <div class="column">
+            <section class="panel">
+              <div class="panel-header"><h2 class="panel-title">By category</h2></div>
+              <div id="categoryBreakdownList" class="stack"><div class="empty">Loading…</div></div>
+            </section>
+
+            <section class="panel">
               <div class="panel-header">
-                <h2 class="panel-title">Recent Transactions</h2>
-                <button class="btn btn-secondary" onclick="showSection('transactions')" style="height:36px; padding:0 12px; font-size:12px;">View All</button>
+                <h2 class="panel-title">Recent transactions</h2>
+                <a class="link" href="#transactions">View all</a>
               </div>
-
               <div class="table-container desktop-table-view">
                 <table class="data-table">
                   <thead>
-                    <tr>
-                      <th>Merchant / Description</th>
-                      <th>Category</th>
-                      <th>Card / Issuer</th>
-                      <th>Date</th>
-                      <th>Amount</th>
-                    </tr>
+                    <tr><th>Merchant</th><th>Category</th><th>Account</th><th>Date</th><th class="num">Amount</th><th></th></tr>
                   </thead>
-                  <tbody id="recentTransactionsTable">
-                    <tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:24px;">Loading transactions...</td></tr>
-                  </tbody>
+                  <tbody id="recentTransactionsTable"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
                 </table>
               </div>
               <div class="mobile-txn-list" id="recentTransactionsMobile"></div>
-            </div>
-
+            </section>
           </div>
 
-          <!-- Right Sidebar Panel: Card Issuers & Upload Dropzone -->
-          <div style="display:flex; flex-direction:column; gap:24px;">
-            
-            <!-- Card Issuer Summary -->
-            <div class="panel">
-              <div class="panel-header">
-                <h2 class="panel-title">Card Issuer Breakdown</h2>
-              </div>
-              <div id="issuerBreakdownList" style="display:flex; flex-direction:column; gap:10px;">
-                <div style="color:var(--text-muted);">Loading issuers...</div>
-              </div>
-            </div>
+          <div class="column">
+            <section class="panel">
+              <div class="panel-header"><h2 class="panel-title">By account</h2></div>
+              <div id="issuerBreakdownList"><div class="empty">Loading…</div></div>
+            </section>
 
-            <!-- Statement Dropzone Panel -->
-            <div class="panel">
-              <div class="panel-header">
-                <h2 class="panel-title">Statement Import</h2>
-              </div>
-              <div class="dropzone" id="fileDropzone" onclick="document.getElementById('statementFileInput').click()">
-                <svg class="dropzone-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
-                <div style="font-weight:600; color:var(--text-primary);">Drag & drop bank CSV/PDF</div>
-                <div style="font-size:12px; color:var(--text-muted);">or tap to browse files on phone</div>
-                <input type="file" id="statementFileInput" accept=".csv,.txt,.ofx" style="display:none;" onchange="handleFileSelect(event)">
-              </div>
-              <div id="uploadStatus" style="font-size:12px; color:var(--accent-success); display:none;"></div>
-            </div>
+            <section class="panel">
+              <div class="panel-header"><h2 class="panel-title">Not counted as spending</h2></div>
+              <div id="movementList"></div>
+            </section>
 
+            <div class="mobile-links">
+              <a class="link" href="#upload">Import statement</a>
+              <a class="link" href="/api/v1/transactions/export/csv" target="_blank">Export CSV</a>
+              <a class="link" href="/companion.apk" download="Passbook.apk">Android app</a>
+              <button type="button" class="link" onclick="toggleDebugMode()">Developer mode</button>
+            </div>
           </div>
+        </div>
 
+        <div class="panel" id="sectionUpload" style="display:none;">
+          <div class="panel-header"><h2 class="panel-title">Import a bank statement</h2></div>
+          <div class="dropzone" id="fileDropzone" onclick="document.getElementById('statementFileInput').click()">
+            <svg class="dropzone-icon" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M12 16V4m0 0L8 8m4-4l4 4M4 20h16"/></svg>
+            <div class="strong">Drop a CSV file here</div>
+            <div class="muted">or tap to choose one</div>
+            <input type="file" id="statementFileInput" accept=".csv,.txt,.ofx" style="display:none;" onchange="handleFileSelect(event)">
+          </div>
+          <div id="uploadStatus" style="display:none;"></div>
         </div>
 
         <!-- Full Transactions Section -->
         <div class="panel" id="sectionTransactions" style="display:none;">
           <div class="panel-header" style="flex-wrap:wrap; gap:12px;">
-            <h2 class="panel-title">All Transactions</h2>
-            <div style="display:flex; gap:10px; flex:1; max-width:800px; flex-wrap:wrap;">
+            <h2 class="panel-title">All transactions</h2>
+            <a class="link" href="/api/v1/transactions/export/csv" target="_blank">Export CSV</a>
+            <div class="filters">
               <input type="text" id="searchInput" class="input-control" placeholder="Search merchant, issuer or notes..." oninput="debounceSearch()" style="min-width:180px; flex:1;">
               <select id="tagFilter" class="input-control" style="width:160px;" onchange="loadFullTransactions()">
-                <option value="">All Tags / Trips</option>
+                <option value="">All tags</option>
               </select>
               <select id="issuerFilter" class="input-control" style="width:140px;" onchange="loadFullTransactions()">
-                <option value="">All Issuers / Banks</option>
+                <option value="">All accounts</option>
               </select>
               <select id="categoryFilter" class="input-control" style="width:150px;" onchange="loadFullTransactions()">
-                <option value="">All Categories</option>
+                <option value="">All categories</option>
               </select>
             </div>
           </div>
@@ -281,10 +216,10 @@
                 <tr>
                   <th>Merchant / Description</th>
                   <th>Category</th>
-                  <th>Issuer</th>
+                  <th>Account</th>
                   <th>Date</th>
-                  <th>Amount</th>
-                  <th>Action</th>
+                  <th class="num">Amount</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody id="fullTransactionsTable">
@@ -302,22 +237,22 @@
           <!-- KPI Summary Banner -->
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px;">
             <div class="metric-card">
-              <div class="metric-label">Cumulative Spend</div>
+              <div class="metric-label">Total spent</div>
               <div class="metric-value" id="valAnalyticsCumulative">₹0</div>
             </div>
             <div class="metric-card">
-              <div class="metric-label">Avg Monthly Outflow</div>
+              <div class="metric-label">Monthly average</div>
               <div class="metric-value" id="valAnalyticsAvg">₹0</div>
             </div>
             <div class="metric-card">
-              <div class="metric-label">Peak Outflow Month</div>
-              <div class="metric-value" id="valAnalyticsPeak" style="font-size:20px; font-weight:600;">-</div>
+              <div class="metric-label">Highest month</div>
+              <div class="metric-value" id="valAnalyticsPeak">-</div>
             </div>
           </div>
 
           <!-- Insights Box -->
           <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:16px;">
-            <div style="font-size:14px; font-weight:600; color:var(--text-primary); margin-bottom:8px;">💡 Spending Insights</div>
+            <div style="font-size:14px; font-weight:600; color:var(--text-primary); margin-bottom:8px;">Notes</div>
             <div id="analyticsInsightsList" style="display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--text-secondary);">
               Loading insights...
             </div>
@@ -329,7 +264,7 @@
             <!-- Monthly Spend Bar Chart -->
             <div class="panel" style="border:1px solid var(--border-subtle);">
               <div class="panel-header">
-                <h2 class="panel-title">Month-over-Month Outflow</h2>
+                <h2 class="panel-title">Spending by month</h2>
               </div>
               <div id="barChartContainer" style="min-height:220px; display:flex; align-items:flex-end; justify-content:space-around; gap:12px; padding:24px 12px 12px; background:var(--bg-app); border-radius:var(--radius-sm);">
                 <div style="color:var(--text-muted); align-self:center;">Loading bar chart...</div>
@@ -339,7 +274,7 @@
             <!-- Overall Category Donut / Share Chart -->
             <div class="panel" style="border:1px solid var(--border-subtle);">
               <div class="panel-header">
-                <h2 class="panel-title">Category Distribution</h2>
+                <h2 class="panel-title">By category, all time</h2>
               </div>
               <div id="donutChartContainer" style="display:flex; flex-direction:column; gap:12px;">
                 <div style="color:var(--text-muted); padding:24px; text-align:center;">Loading distribution...</div>
@@ -351,7 +286,7 @@
           <!-- Month-by-Month Category Spend Table -->
           <div class="panel" style="border:1px solid var(--border-subtle);">
             <div class="panel-header">
-              <h2 class="panel-title">Monthly Category Matrix</h2>
+              <h2 class="panel-title">Categories by month</h2>
             </div>
             <div id="analyticsMatrixContainer" style="display:flex; flex-direction:column; gap:16px;">
               <div style="color:var(--text-muted); padding:16px;">Loading category matrix...</div>
@@ -366,7 +301,7 @@
           <!-- Category Budget Thresholds Panel -->
           <div class="panel">
             <div class="panel-header">
-              <h2 class="panel-title">Category Monthly Budgets & Threshold Alerts</h2>
+              <h2 class="panel-title">Category budgets</h2>
             </div>
 
             <!-- Set Budget Form -->
@@ -386,7 +321,7 @@
           <!-- Custom Merchant Rules Panel -->
           <div class="panel">
             <div class="panel-header">
-              <h2 class="panel-title">Custom Merchant Rules Editor</h2>
+              <h2 class="panel-title">Merchant rules</h2>
             </div>
             
             <!-- Create Rule Form -->
@@ -395,7 +330,7 @@
               <select id="ruleCategorySelect" class="input-control" required>
                 <option value="">Map To Category</option>
               </select>
-              <button type="submit" class="btn btn-primary" style="width:100%;">Save Rule & Cascade</button>
+              <button type="submit" class="btn btn-primary" style="width:100%;">Save rule</button>
             </form>
 
             <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-top:8px;">Active Categorization Rules</div>
@@ -408,7 +343,7 @@
           <div class="panel" style="grid-column: 1 / -1;">
             <div class="panel-header" style="display:flex; justify-content:space-between; align-items:center;">
               <div>
-                <h2 class="panel-title">Category Catalog & Custom Categories</h2>
+                <h2 class="panel-title">Categories</h2>
                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Manage standard categories and add custom categories for transactions, budgets, and rules.</div>
               </div>
             </div>
@@ -433,11 +368,11 @@
         <!-- Ambiguity Review Section -->
         <div class="panel" id="sectionReview" style="display:none;">
           <div class="panel-header">
-            <h2 class="panel-title">1-Tap Ambiguity Review Queue</h2>
+            <h2 class="panel-title">Needs a category</h2>
             <span id="reviewQueueBadge" class="status-pill status-pending">0 Pending</span>
           </div>
           <div style="font-size:13px; color:var(--text-secondary);">
-            Review ambiguous transactions below. Assigning a category updates long-term merchant memory. Tapping the trash icon ignores non-expense SMS alerts.
+            Pick a category and the merchant is remembered. Use the bin for messages that were not an expense.
           </div>
           
           <div id="unreviewedCardsContainer" style="display:flex; flex-direction:column; gap:16px; margin-top:8px;">
@@ -449,7 +384,7 @@
         <div class="panel" id="sectionTags" style="display:none; flex-direction:column; gap:20px;">
           <div class="panel-header" style="flex-wrap:wrap; gap:12px;">
             <div>
-              <h2 class="panel-title">Trips & Expense Tags</h2>
+              <h2 class="panel-title">Trips & tags</h2>
               <div style="font-size:13px; color:var(--text-secondary); margin-top:2px;">
                 Organize expenses across categories for vacations, events, or projects. Auto-tag incoming expenses during trip date ranges.
               </div>
@@ -557,7 +492,7 @@
                   <th>Tag / Trip</th>
                   <th>Window</th>
                   <th>Status</th>
-                  <th>Outflow</th>
+                  <th>Spent</th>
                   <th>Transactions</th>
                   <th>Category Breakdown</th>
                   <th style="text-align:right;">Actions</th>
@@ -574,19 +509,23 @@
       </div>
     </main>
 
-    <!-- Mobile Fixed Bottom Navigation Bar -->
     <nav class="mobile-nav">
       <div class="mobile-nav-item active" id="mobNavDashboard" onclick="showSection('dashboard')">
         <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
-        Dashboard
+        Overview
       </div>
       <div class="mobile-nav-item" id="mobNavTransactions" onclick="showSection('transactions')">
         <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
-        Transactions
+        Activity
+      </div>
+      <div class="mobile-nav-item" id="mobNavReview" onclick="showSection('review')">
+        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        Review
+        <span id="mobileReviewCount" class="mobile-count" style="display:none;"></span>
       </div>
       <div class="mobile-nav-item" id="mobNavAnalytics" onclick="showSection('analytics')">
         <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-        Analytics
+        Trends
       </div>
       <div class="mobile-nav-item" id="mobNavTags" onclick="showSection('tags')">
         <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
@@ -595,10 +534,6 @@
       <div class="mobile-nav-item" id="mobNavBudgets" onclick="showSection('budgets')">
         <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
         Budgets
-      </div>
-      <div class="mobile-nav-item" id="mobNavReview" onclick="showSection('review')">
-        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        Review
       </div>
     </nav>
 
@@ -653,7 +588,6 @@
     <div class="modal-dialog-card" onclick="event.stopPropagation()" style="max-width:440px;">
       <div class="modal-header">
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:20px;">💰</span>
           <span id="repaymentDialogTitle" style="font-weight:600; font-size:15px; color:var(--text-primary);">Repayment Received?</span>
         </div>
         <button class="btn-icon-only" onclick="closeRepaymentDialog()" style="width:24px; height:24px; border:none; background:none; cursor:pointer; color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center;">
@@ -665,7 +599,7 @@
       </div>
       <div class="modal-actions" style="display:flex; justify-content:flex-end; gap:8px;">
         <button type="button" class="btn btn-secondary" id="btnDismissRepayment" style="height:32px; padding:0 12px; font-size:12px;">Personal Transfer</button>
-        <button type="button" class="btn btn-primary" id="btnConfirmRepayment" style="height:32px; padding:0 14px; font-size:12px; font-weight:600; background:linear-gradient(135deg, #10B981, #059669); border-color:#10B981; color:#ffffff;">✅ Mark as Repayment</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmRepayment" style="height:32px; padding:0 14px; font-size:12px; font-weight:600;">Mark as repayment</button>
       </div>
     </div>
   </div>
@@ -675,7 +609,6 @@
     <div class="modal-dialog-card" onclick="event.stopPropagation()" style="max-width:560px;">
       <div class="modal-header">
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:18px;">🔍</span>
           <span style="font-weight:600; font-size:15px; color:var(--text-primary);">Raw Message & Parser Debug</span>
           <span id="debugModalTxnId" class="issuer-badge" style="font-size:11px;">Txn #--</span>
         </div>
@@ -696,7 +629,7 @@
           </div>
           <div style="background:var(--bg-app); padding:6px 10px; border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
             <div style="color:var(--text-muted); text-transform:uppercase; font-size:10px;">Confidence</div>
-            <div id="debugModalConfidence" style="font-weight:600; color:#10B981; margin-top:2px;">--</div>
+            <div id="debugModalConfidence" style="font-weight:600; margin-top:2px;">--</div>
           </div>
           <div style="background:var(--bg-app); padding:6px 10px; border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
             <div style="color:var(--text-muted); text-transform:uppercase; font-size:10px;">Raw Msg ID</div>
@@ -708,20 +641,20 @@
         <div style="margin-bottom:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <label style="font-size:11px; font-weight:600; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.04em;">Raw Inbound Payload</label>
-            <button onclick="copyRawMessageText()" class="btn-icon" style="font-size:11px; padding:2px 8px; height:22px; cursor:pointer;" title="Copy exact raw text">📋 Copy</button>
+            <button onclick="copyRawMessageText()" class="btn-icon" style="font-size:11px; padding:2px 8px; height:22px; cursor:pointer;" title="Copy exact raw text">Copy</button>
           </div>
           <pre id="debugRawMessageText" style="margin:0; padding:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); font-family:var(--font-mono); font-size:12px; line-height:1.5; color:var(--text-primary); white-space:pre-wrap; word-break:break-word; max-height:160px; overflow-y:auto; user-select:all;"></pre>
         </div>
 
         <!-- Parsed Fields Breakdown -->
-        <div style="background:rgba(99, 102, 241, 0.05); border:1px solid rgba(99, 102, 241, 0.2); border-radius:var(--radius-sm); padding:10px 12px; font-size:12px; display:flex; flex-direction:column; gap:4px;">
+        <div style="background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:10px 12px; font-size:12px; display:flex; flex-direction:column; gap:4px;">
           <div style="font-size:11px; font-weight:600; color:var(--accent-primary); text-transform:uppercase; letter-spacing:0.03em;">Normalized Outputs</div>
           <div id="debugModalParsedBreakdown" style="color:var(--text-secondary); line-height:1.5;">--</div>
         </div>
       </div>
       <div class="modal-actions" style="display:flex; justify-content:space-between; align-items:center;">
         <button type="button" class="btn btn-secondary" id="btnDebugOpenNotesFromRaw" style="height:32px; padding:0 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px;">
-          <span>📝 Add Feedback Note</span>
+          <span>Add a note</span>
         </button>
         <button type="button" class="btn btn-secondary" onclick="closeRawMessageDebug()" style="height:32px; padding:0 14px; font-size:12px;">Close</button>
       </div>
@@ -733,7 +666,6 @@
     <div class="modal-dialog-card" onclick="event.stopPropagation()" style="max-width:500px;">
       <div class="modal-header">
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:18px;">📝</span>
           <span id="debugNotesModalTitle" style="font-weight:600; font-size:15px; color:var(--text-primary);">Algorithm Feedback Notes</span>
           <span id="debugNotesTxnBadge" class="issuer-badge" style="font-size:11px;">Txn #--</span>
         </div>
@@ -761,7 +693,7 @@
       </div>
       <div class="modal-actions" style="display:flex; justify-content:flex-end; gap:8px;">
         <button type="button" class="btn btn-secondary" onclick="closeDevNotesModal()" style="height:32px; padding:0 12px; font-size:12px;">Cancel</button>
-        <button type="button" class="btn btn-primary" id="btnSaveDevNotes" onclick="saveDevNotes()" style="height:32px; padding:0 14px; font-size:12px; font-weight:600; background:linear-gradient(135deg, #F59E0B, #D97706); border-color:#F59E0B; color:#000;">💾 Save Notes</button>
+        <button type="button" class="btn btn-primary" id="btnSaveDevNotes" onclick="saveDevNotes()" style="height:32px; padding:0 14px; font-size:12px; font-weight:600;">Save note</button>
       </div>
     </div>
   </div>
@@ -769,6 +701,6 @@
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="toast-container"></div>
 
-  <script src="/app.js?v=20261229_review"></script>
+  <script src="/app.js?v=20261229_passbook2"></script>
 </body>
 </html>
