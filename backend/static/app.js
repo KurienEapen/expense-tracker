@@ -307,7 +307,7 @@ async function loadFullTransactions() {
   const tagSelect = document.getElementById('tagFilter');
   const tag = tagSelect ? tagSelect.value : '';
 
-  let url = `/api/v1/transactions?limit=100`;
+  let url = `/api/v1/transactions?limit=200`;
   if (search) url += `&search=${encodeURIComponent(search)}`;
   if (category) url += `&category=${encodeURIComponent(category)}`;
   if (issuer) url += `&issuer=${encodeURIComponent(issuer)}`;
