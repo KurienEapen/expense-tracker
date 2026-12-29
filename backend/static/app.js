@@ -314,6 +314,8 @@ function showSection(sectionId) {
 
   const mobItem = document.getElementById(`mobNav${sectionId.charAt(0).toUpperCase() + sectionId.slice(1)}`);
   if (mobItem) mobItem.classList.add('active');
+  document.querySelectorAll('.nav-item, .mobile-nav-item').forEach(item =>
+    item.classList.contains('active') ? item.setAttribute('aria-current', 'page') : item.removeAttribute('aria-current'));
 
   if (sectionId === 'transactions') {
     showDateControls();
@@ -720,10 +722,10 @@ function renderMobileTransactionCard(t) {
   }
 
   const mobScissorBtn = (isSplittable && !t.is_split)
-    ? `<button style="background:none; border:none; cursor:pointer; padding:0 4px; display:inline-flex; align-items:center;" onclick="toggleTxnSplitControls(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`
+    ? `<button type="button" class="btn-icon mob-split" aria-label="Split expense" onclick="toggleTxnSplitControls(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`
     : '';
 
-  let mobTagsHtml = '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:4px;">';
+  let mobTagsHtml = '<div class="mob-tags">';
   const mobTagList = (t.tag_details && t.tag_details.length > 0)
     ? t.tag_details
     : (t.tags || []).map(name => {
@@ -790,10 +792,10 @@ function renderMobileTransactionCard(t) {
         <div class="mobile-txn-tags">
           <span>${escapeHtml(categoryStr)} · ${escapeHtml(issuerStr)}</span>
           ${mobScissorBtn}
+          ${mobTagsHtml}
         </div>
         <span>${dateFormatted}</span>
       </div>
-      ${mobTagsHtml}
       ${mobDebugHtml}
       ${splitControlsHtml}
     </div>
@@ -808,89 +810,91 @@ async function loadUnreviewedQueue() {
     const items = await res.json();
     unreviewedCache = items || [];
 
-    const container = document.getElementById('unreviewedCardsContainer');
-    const badge = document.getElementById('reviewQueueBadge');
-
-    badge.textContent = `${items.length} to review`;
-
-    if (!items || items.length === 0) {
-      container.innerHTML = `
-        <div class="empty">Nothing to review. Every transaction has a category.</div>
-      `;
-      return;
-    }
-
-    // One question per merchant: answering it settles that merchant's other entries too
-    const perMerchant = new Map();
-    items.forEach(t => {
-      const key = (t.merchant_clean || '').toLowerCase() || `#${t.id}`;
-      if (!perMerchant.has(key)) perMerchant.set(key, { txn: t, more: 0 });
-      else perMerchant.get(key).more += 1;
-    });
-
-    container.innerHTML = [...perMerchant.values()].map(({ txn: t, more }) => {
-      const merchant = t.merchant_clean || t.merchant_raw || 'Unknown Merchant';
-      const amountFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr);
-      const rawText = t.raw_body ? t.raw_body : '';
-
-      let splitNotice = '';
-      if (t.is_split) {
-        splitNotice = `<div style="font-size:11px; color:var(--accent-primary); font-weight:600; margin-top:4px; display:inline-flex; align-items:center; gap:4px;">${SVG_ICONS.split} Split Active: My Share ₹${t.my_share_inr} | Owed ₹${t.reimbursable_inr}</div>`;
-      }
-
-      return `
-        <div class="panel" id="reviewCard_${t.id}">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div>
-              <div style="font-weight:700; font-size:16px; color:var(--text-primary);">${escapeHtml(merchant)}</div>
-              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${escapeHtml(t.issuer)} • ${escapeHtml(t.card_type)}${more ? ` • +${more} more from this merchant` : ''}</div>
-              ${splitNotice}
-            </div>
-            <div style="display:flex; align-items:center; gap:12px;">
-              <span style="font-weight:600; font-size:17px;">${amountFormatted}</span>
-              <button class="btn-icon-only" onclick="dismissUnreviewed(${t.id})" title="Dismiss as Non-Expense">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-              </button>
-            </div>
-          </div>
-
-          ${rawText ? `<div style="font-size:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:10px; color:var(--text-secondary); line-height:1.4;">${escapeHtml(rawText)}</div>` : ''}
-
-          ${t.is_repayment_candidate ? `
-            <div style="background:var(--accent-soft); border-radius:var(--radius-sm); padding:8px 12px; margin:4px 0; display:flex; justify-content:space-between; align-items:center;">
-              <div>
-                <span style="font-weight:600; font-size:12px;">Potential Repayment from ${escapeHtml(t.counterparty || merchant)}</span>
-                <div style="font-size:11px; color:var(--text-muted);">Incoming transfer of ${amountFormatted}. Was this a repayment?</div>
-              </div>
-              <button onclick="promptRepaymentModal(${t.id})" class="btn btn-primary" style="font-size:12px; height:28px; padding:0 12px; cursor:pointer;">Mark repayment</button>
-            </div>
-          ` : ''}
-
-          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:4px;">
-            <div style="display:flex; flex-wrap:wrap; gap:6px;">
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Food & Dining')">Dining</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Grocery')">Grocery</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Shopping & E-Commerce')">Shopping</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Travel & Commute')">Travel</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Fuel')">Fuel</button>
-              <button class="chip" onclick="categorizeUnreviewed(${t.id}, 'Loans')">Loans</button>
-              <button class="chip" onclick="promptCustomCategoryForTxn(${t.id})" style="border-style:dashed; color:var(--text-secondary);" title="Assign Custom or Another Category">Other…</button>
-            </div>
-            
-            <div style="display:flex; align-items:center; gap:4px; margin-left:auto;">
-              <span style="font-size:11px; color:var(--text-muted);">Split:</span>
-              <button onclick="splitTransactionPreset(${t.id}, '1/2', ${t.amount_inr})" class="chip" style="min-height:24px; padding:2px 8px; font-size:11px; ">½</button>
-              <button onclick="splitTransactionPreset(${t.id}, '1/3', ${t.amount_inr})" class="chip" style="min-height:24px; padding:2px 8px; font-size:11px; ">⅓</button>
-              <button onclick="promptCustomSplit(${t.id}, ${t.amount_inr})" class="chip" style="min-height:24px; padding:2px 8px; font-size:11px;">Custom</button>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
+    renderReviewQueue();
 
   } catch (err) {
     console.error('Failed loading unreviewed queue:', err);
   }
+}
+
+// Rows stay open across refreshes; removals wait a few seconds so they can be undone
+const openReviewRows = new Set();
+const pendingDismissals = new Map();
+const TRASH_ICON = '<svg width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
+
+function renderReviewQueue() {
+  const container = document.getElementById('unreviewedCardsContainer');
+  const items = unreviewedCache.filter(t => !pendingDismissals.has(t.id));
+  document.getElementById('reviewQueueBadge').textContent = `${items.length} to review`;
+
+  if (items.length === 0) {
+    container.innerHTML = `<div class="empty">Nothing to review. Every transaction has a category.</div>`;
+    return;
+  }
+
+  // One question per merchant: answering it settles that merchant's other entries too
+  const groups = new Map();
+  items.forEach(t => {
+    const key = (t.merchant_clean || '').toLowerCase() || `#${t.id}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  });
+
+  const money = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(v);
+  const day = t => t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) : '';
+  const sum = list => list.reduce((total, t) => total + t.amount_inr, 0);
+  // Money out first, biggest first: those change the category totals most
+  const rows = [...groups].map(([key, list]) => {
+    const debits = list.filter(t => t.transaction_type !== 'credit');
+    return { key, list, out: sum(debits), in: debits.length ? 0 : sum(list) };
+  }).sort((a, b) => b.out - a.out || b.in - a.in);
+
+  const focused = document.activeElement?.closest?.('.review-row')?.dataset.key;
+
+  container.innerHTML = rows.map(({ key, list, out, in: received }) => {
+    const t = list[0];
+    const merchant = t.merchant_clean || t.merchant_raw || 'Unknown merchant';
+    const meta = [t.issuer, list.length > 1 ? `${list.length} entries` : day(t)].filter(Boolean).join(' · ');
+    const categories = [['Food & Dining', 'Dining'], ['Grocery', 'Grocery'], ['Shopping & E-Commerce', 'Shopping'], ['Travel & Commute', 'Travel'], ['Fuel', 'Fuel'], ['Loans', 'Loans']];
+    return `
+      <details class="review-row" id="reviewCard_${t.id}" data-key="${escapeHtml(key)}"${openReviewRows.has(key) ? ' open' : ''}>
+        <summary>
+          <span class="review-name">${escapeHtml(merchant)}<small>${escapeHtml(meta)}</small></span>
+          <span class="review-amount${out ? '' : ' credit'}">${out ? money(out) : '+' + money(received)}</span>
+        </summary>
+        <div class="review-body">
+          ${t.is_repayment_candidate ? `
+            <div class="review-note">
+              <span>Was this ${money(t.amount_inr)} from ${escapeHtml(t.counterparty || merchant)} a repayment?</span>
+              <button type="button" class="btn btn-primary" onclick="promptRepaymentModal(${t.id})">Mark repayment</button>
+            </div>` : ''}
+          ${t.raw_body ? `<div class="review-raw">${escapeHtml(t.raw_body)}</div>` : ''}
+          <div class="review-actions" role="group" aria-label="Category for ${escapeHtml(merchant)}">
+            ${categories.map(([value, label]) => `<button type="button" class="chip" onclick="categorizeUnreviewed(${t.id}, ${jsArg(value)})">${label}</button>`).join('')}
+            <button type="button" class="chip" onclick="promptCustomCategoryForTxn(${t.id})">Other…</button>
+          </div>
+          <div class="review-actions" role="group" aria-label="Split">
+            <span class="muted">${t.is_split ? `Split: your share ${money(t.my_share_inr)}, owed ${money(t.reimbursable_inr)}` : list.length > 1 ? 'Split the latest:' : 'Split:'}</span>
+            <button type="button" class="chip" aria-label="Split in half" onclick="splitTransactionPreset(${t.id}, '1/2', ${t.amount_inr})">½</button>
+            <button type="button" class="chip" aria-label="Split in three" onclick="splitTransactionPreset(${t.id}, '1/3', ${t.amount_inr})">⅓</button>
+            <button type="button" class="chip" onclick="promptCustomSplit(${t.id}, ${t.amount_inr})">Custom</button>
+          </div>
+          <div>
+            ${list.map(e => `
+              <div class="list-row">
+                <span>${day(e)} · ${e.transaction_type === 'credit' ? '+' : ''}${money(e.amount_inr)}</span>
+                <button type="button" class="btn-icon review-remove" aria-label="Remove ${money(e.amount_inr)} on ${day(e)}: not an expense" onclick="dismissUnreviewed(${e.id})">${TRASH_ICON} Not an expense</button>
+              </div>`).join('')}
+          </div>
+        </div>
+      </details>
+    `;
+  }).join('');
+
+  container.querySelectorAll('.review-row').forEach(row => {
+    row.addEventListener('toggle', () => openReviewRows[row.open ? 'add' : 'delete'](row.dataset.key));
+    if (row.dataset.key === focused) row.querySelector('summary').focus({ preventScroll: true });
+  });
 }
 
 async function categorizeUnreviewed(txnId, category) {
@@ -913,24 +917,41 @@ async function categorizeUnreviewed(txnId, category) {
   }
 }
 
-async function dismissUnreviewed(txnId) {
-  const card = document.getElementById(`reviewCard_${txnId}`);
-  if (card) card.remove();
-
-  try {
-    const res = await fetch(`/api/v1/categories/${txnId}/dismiss-non-transactional`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    });
-    if (res.ok) {
-      loadSummaryStats();
-      loadRecentTransactions();
-      loadUnreviewedQueue();
+function dismissUnreviewed(txnId) {
+  if (pendingDismissals.has(txnId)) return;
+  pendingDismissals.set(txnId, setTimeout(() => sendDismissal(txnId), 8000));
+  renderReviewQueue();
+  const undo = showToast('Removed as not an expense', 'info', {
+    label: 'Undo',
+    ms: 8000,
+    onClick: () => {
+      clearTimeout(pendingDismissals.get(txnId));
+      pendingDismissals.delete(txnId);
+      renderReviewQueue();
     }
+  });
+  undo?.focus({ preventScroll: true });
+}
+
+async function sendDismissal(txnId) {
+  clearTimeout(pendingDismissals.get(txnId));
+  try {
+    const res = await fetch(`/api/v1/categories/${txnId}/dismiss-non-transactional`, { method: 'POST', keepalive: true });
+    if (!res.ok) throw new Error(res.status);
+    unreviewedCache = unreviewedCache.filter(t => t.id !== txnId);
+    pendingDismissals.delete(txnId);
+    loadSummaryStats();
+    loadRecentTransactions();
   } catch (err) {
     console.error('Failed to dismiss:', err);
+    pendingDismissals.delete(txnId);
+    renderReviewQueue();
+    showToast('Could not remove that entry', 'danger');
   }
 }
+
+// Leaving the page within the undo window still removes what was removed
+window.addEventListener('pagehide', () => [...pendingDismissals.keys()].forEach(sendDismissal));
 
 async function dismissTxnDirect(txnId) {
   if (!confirm("Remove this one entry as not an expense?")) return;
@@ -991,7 +1012,7 @@ async function loadCategoryCatalog() {
         const customObj = isCustom ? customMap.get(c.toLowerCase()) : null;
         const badge = isCustom
           ? `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:var(--accent-soft); color:var(--accent-primary); padding:1px 6px; border-radius:4px; margin-left:4px;">Custom</span>
-             <button onclick="promptDeleteCustomCategory(${customObj.id}, ${jsArg(c)})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:12px; font-weight:700; padding:0 2px; margin-left:4px; display:inline-flex; align-items:center;" title="Delete Custom Category">✕</button>`
+             <button type="button" class="popover-close" aria-label="Delete category ${escapeHtml(c)}" onclick="promptDeleteCustomCategory(${customObj.id}, ${jsArg(c)})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:12px; font-weight:700; padding:0 2px; margin-left:4px; display:inline-flex; align-items:center;" title="Delete Custom Category">✕</button>`
           : `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:var(--bg-app); color:var(--text-muted); padding:1px 6px; border-radius:4px; margin-left:4px;">Standard</span>`;
         return `
           <div class="chip" style="min-height:30px; padding:4px 10px; font-size:12px; display:inline-flex; align-items:center; gap:4px; background:var(--bg-surface); border:1px solid var(--border-subtle);">
@@ -2330,6 +2351,7 @@ async function toggleTagPopover(event, txnId) {
   }
 
   currentPopoverTxnId = txnId;
+  popoverOpener = event.currentTarget || event.target;
 
   // Position popover relative to button
   const triggerBtn = event.currentTarget || event.target;
@@ -2376,8 +2398,10 @@ async function toggleTagPopover(event, txnId) {
   }
 }
 
+let popoverOpener = null;
 function closeTagPopover() {
   const popover = document.getElementById('tagPopover');
+  if (popover?.contains(document.activeElement) && popoverOpener?.isConnected) popoverOpener.focus();
   if (popover) popover.style.display = 'none';
   currentPopoverTxnId = null;
 }
@@ -2445,7 +2469,7 @@ async function removeTagFromTxn(txnId, tagIdOrName, event) {
 // --------------------------------------------------------------------------
 // Toast Notification Utility
 // --------------------------------------------------------------------------
-function showToast(message, type = 'info') {
+function showToast(message, type = 'info', action = null) {
   const container = document.getElementById('toastContainer');
   if (!container) return;
 
@@ -2465,12 +2489,62 @@ function showToast(message, type = 'info') {
     <span style="display:inline-flex; align-items:center; flex-shrink:0;">${iconSvg}</span>
     <span>${escapeHtml(message)}</span>
   `;
+  let button = null;
+  if (action) {
+    button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'toast-action';
+    button.textContent = action.label;
+    button.onclick = () => { action.onClick(); toast.remove(); };
+    toast.appendChild(button);
+  }
   container.appendChild(toast);
 
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateY(10px) scale(0.95)';
-    setTimeout(() => toast.remove(), 250);
-  }, 3200);
+  setTimeout(() => toast.remove(), action ? action.ms : 3200);
+  return button;
 }
 
+
+// Pop-ups: focus moves in, Tab stays in, Escape closes, focus goes back
+const DIALOG_CLOSERS = {
+  confirmDialog: () => closeConfirmDialog(),
+  repaymentDialog: () => closeRepaymentDialog(),
+  debugRawModal: () => closeRawMessageDebug(),
+  debugNotesModal: () => closeDevNotesModal()
+};
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([type=hidden]), select, textarea';
+const dialogOpeners = new Map();
+
+Object.keys(DIALOG_CLOSERS).forEach(id => {
+  const dialog = document.getElementById(id);
+  if (!dialog) return;
+  new MutationObserver(() => {
+    const open = dialog.style.display !== 'none';
+    if (open && !dialogOpeners.has(id)) {
+      dialogOpeners.set(id, document.activeElement);
+      // The card, not a button: a stray Enter must not confirm anything
+      dialog.querySelector('[role=dialog]').focus();
+    } else if (!open && dialogOpeners.has(id)) {
+      const opener = dialogOpeners.get(id);
+      dialogOpeners.delete(id);
+      if (opener?.isConnected) opener.focus();
+    }
+  }).observe(dialog, { attributes: true, attributeFilter: ['style'] });
+});
+
+document.addEventListener('keydown', (e) => {
+  const id = [...dialogOpeners.keys()].pop(); // the one opened last
+  if (!id) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    DIALOG_CLOSERS[id]();
+  } else if (e.key === 'Tab') {
+    const card = document.getElementById(id).querySelector('[role=dialog]');
+    const stops = [...card.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent);
+    const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+    if (document.activeElement === edge || document.activeElement === card) {
+      e.preventDefault();
+      (e.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
+    }
+  }
+});
