@@ -27,9 +27,9 @@ class CryptoUtilsTest {
         val receivedMs = 1790000000000L
 
         // Expected Idempotency key from backend Python implementation
-        val expectedKey = "e7be5bf15d9f6eff87b053ee7d091aab398b4efc461b84416c377a9b27015209"
+        val expectedKey = "eaf1cf41dced8a1bedd958b7705f3f8e2bbd4f03c1723535c9fed37850410f1a"
         val key = CryptoUtils.computeIdempotencyKey(sender, body, receivedMs)
-        assertEquals("Idempotency key must match backend formula sha256(sender|body|ts)", expectedKey, key)
+        assertEquals("Idempotency key must match backend formula sha256(sender|body|time_bucket)", expectedKey, key)
     }
 
     @Test

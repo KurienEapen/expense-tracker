@@ -74,6 +74,12 @@
       <header class="top-bar">
         <h1 class="top-bar-title" id="pageTitle">Dashboard</h1>
         <div style="display:flex; align-items:center; gap:12px;">
+          <!-- Dev Debug Mode Toggle -->
+          <button id="btnDebugModeToggle" onclick="toggleDebugMode()" class="btn-debug-toggle" title="Toggle Developer Debug Mode (Inspect raw SMS/Notification payloads & add classification notes)">
+            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            <span>Debug Mode</span>
+            <span id="debugModeStatusBadge" class="debug-badge-pill">OFF</span>
+          </button>
           <a href="/api/v1/transactions/export/csv" target="_blank" class="btn btn-secondary" style="height:36px; padding:0 12px; font-size:12px;">
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             Export CSV
@@ -88,6 +94,15 @@
       <!-- Content Container -->
       <div class="content-area">
         
+        <!-- Dev Debug Active Banner -->
+        <div id="debugModeBanner" class="debug-mode-banner" style="display:none;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:14px;">🛠️</span>
+            <span><strong>Development Debug Mode Active:</strong> Raw inbound SMS/Notification inspection and classification feedback notes are enabled on transactions.</span>
+          </div>
+          <button onclick="toggleDebugMode(false)" class="btn-debug-dismiss" title="Exit Debug Mode">Turn Off</button>
+        </div>
+
         <!-- Active Trip Status Strip -->
         <div id="activeTripBanner" class="trip-banner" style="display:none;">
           <div class="trip-banner-content">
@@ -611,9 +626,127 @@
     </div>
   </div>
 
+  <!-- Repayment Confirmation Dialog Modal -->
+  <div id="repaymentDialog" class="modal-backdrop" style="display:none;" onclick="closeRepaymentDialog(event)">
+    <div class="modal-dialog-card" onclick="event.stopPropagation()" style="max-width:440px;">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:20px;">💰</span>
+          <span id="repaymentDialogTitle" style="font-weight:600; font-size:15px; color:var(--text-primary);">Repayment Received?</span>
+        </div>
+        <button class="btn-icon-only" onclick="closeRepaymentDialog()" style="width:24px; height:24px; border:none; background:none; cursor:pointer; color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center;">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="repaymentDialogBody" class="modal-body" style="font-size:13px; color:var(--text-secondary); line-height:1.5; margin:14px 0 20px 0;">
+        <!-- Injected dynamically -->
+      </div>
+      <div class="modal-actions" style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-secondary" id="btnDismissRepayment" style="height:32px; padding:0 12px; font-size:12px;">Personal Transfer</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmRepayment" style="height:32px; padding:0 14px; font-size:12px; font-weight:600; background:linear-gradient(135deg, #10B981, #059669); border-color:#10B981; color:#ffffff;">✅ Mark as Repayment</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Raw Inbound Message & Parser Debug Modal -->
+  <div id="debugRawModal" class="modal-backdrop" style="display:none;" onclick="closeRawMessageDebug(event)">
+    <div class="modal-dialog-card" onclick="event.stopPropagation()" style="max-width:560px;">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:18px;">🔍</span>
+          <span style="font-weight:600; font-size:15px; color:var(--text-primary);">Raw Message & Parser Debug</span>
+          <span id="debugModalTxnId" class="issuer-badge" style="font-size:11px;">Txn #--</span>
+        </div>
+        <button class="btn-icon-only" onclick="closeRawMessageDebug()" style="width:24px; height:24px; border:none; background:none; cursor:pointer; color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center;">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" style="margin:14px 0 16px 0;">
+        <!-- Metadata Badges Grid -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:12px; font-size:11px;">
+          <div style="background:var(--bg-app); padding:6px 10px; border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
+            <div style="color:var(--text-muted); text-transform:uppercase; font-size:10px;">Sender / App</div>
+            <div id="debugModalSender" style="font-weight:600; color:var(--text-primary); margin-top:2px;">--</div>
+          </div>
+          <div style="background:var(--bg-app); padding:6px 10px; border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
+            <div style="color:var(--text-muted); text-transform:uppercase; font-size:10px;">Parser Template</div>
+            <div id="debugModalTemplate" style="font-weight:600; color:var(--accent-primary); margin-top:2px; font-family:var(--font-mono);">--</div>
+          </div>
+          <div style="background:var(--bg-app); padding:6px 10px; border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
+            <div style="color:var(--text-muted); text-transform:uppercase; font-size:10px;">Confidence</div>
+            <div id="debugModalConfidence" style="font-weight:600; color:#10B981; margin-top:2px;">--</div>
+          </div>
+          <div style="background:var(--bg-app); padding:6px 10px; border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
+            <div style="color:var(--text-muted); text-transform:uppercase; font-size:10px;">Raw Msg ID</div>
+            <div id="debugModalRawMsgId" style="font-weight:600; color:var(--text-secondary); margin-top:2px; font-family:var(--font-mono);">--</div>
+          </div>
+        </div>
+
+        <!-- Raw Text Box -->
+        <div style="margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <label style="font-size:11px; font-weight:600; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.04em;">Raw Inbound Payload</label>
+            <button onclick="copyRawMessageText()" class="btn-icon" style="font-size:11px; padding:2px 8px; height:22px; cursor:pointer;" title="Copy exact raw text">📋 Copy</button>
+          </div>
+          <pre id="debugRawMessageText" style="margin:0; padding:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); font-family:var(--font-mono); font-size:12px; line-height:1.5; color:var(--text-primary); white-space:pre-wrap; word-break:break-word; max-height:160px; overflow-y:auto; user-select:all;"></pre>
+        </div>
+
+        <!-- Parsed Fields Breakdown -->
+        <div style="background:rgba(99, 102, 241, 0.05); border:1px solid rgba(99, 102, 241, 0.2); border-radius:var(--radius-sm); padding:10px 12px; font-size:12px; display:flex; flex-direction:column; gap:4px;">
+          <div style="font-size:11px; font-weight:600; color:var(--accent-primary); text-transform:uppercase; letter-spacing:0.03em;">Normalized Outputs</div>
+          <div id="debugModalParsedBreakdown" style="color:var(--text-secondary); line-height:1.5;">--</div>
+        </div>
+      </div>
+      <div class="modal-actions" style="display:flex; justify-content:space-between; align-items:center;">
+        <button type="button" class="btn btn-secondary" id="btnDebugOpenNotesFromRaw" style="height:32px; padding:0 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px;">
+          <span>📝 Add Feedback Note</span>
+        </button>
+        <button type="button" class="btn btn-secondary" onclick="closeRawMessageDebug()" style="height:32px; padding:0 14px; font-size:12px;">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Developer Notes / Feedback Modal (Debug Mode) -->
+  <div id="debugNotesModal" class="modal-backdrop" style="display:none;" onclick="closeDevNotesModal(event)">
+    <div class="modal-dialog-card" onclick="event.stopPropagation()" style="max-width:500px;">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:18px;">📝</span>
+          <span id="debugNotesModalTitle" style="font-weight:600; font-size:15px; color:var(--text-primary);">Algorithm Feedback Notes</span>
+          <span id="debugNotesTxnBadge" class="issuer-badge" style="font-size:11px;">Txn #--</span>
+        </div>
+        <button class="btn-icon-only" onclick="closeDevNotesModal()" style="width:24px; height:24px; border:none; background:none; cursor:pointer; color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center;">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" style="margin:14px 0 16px 0;">
+        <p style="margin:0 0 10px 0; font-size:12px; color:var(--text-secondary); line-height:1.5;">
+          Notes recorded here are stored with this transaction and inspected by the assistant to fine-tune regexes, merchant extractors, and classification categories.
+        </p>
+
+        <!-- Quick Preset Tags -->
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-bottom:10px;">
+          <span style="font-size:11px; color:var(--text-muted); margin-right:4px;">Presets:</span>
+          <button type="button" class="chip" onclick="insertNotesPreset('Repayment: ')" style="height:22px; padding:0 6px; font-size:10px;">Repayment</button>
+          <button type="button" class="chip" onclick="insertNotesPreset('Self-Transfer: ')" style="height:22px; padding:0 6px; font-size:10px;">Self-Transfer</button>
+          <button type="button" class="chip" onclick="insertNotesPreset('Split Share: ')" style="height:22px; padding:0 6px; font-size:10px;">Split Share</button>
+          <button type="button" class="chip" onclick="insertNotesPreset('ATM / Cash: ')" style="height:22px; padding:0 6px; font-size:10px;">ATM Cash</button>
+          <button type="button" class="chip" onclick="insertNotesPreset('Refund / Reversal: ')" style="height:22px; padding:0 6px; font-size:10px;">Refund</button>
+          <button type="button" class="chip" onclick="insertNotesPreset('Wrong Category: ')" style="height:22px; padding:0 6px; font-size:10px;">Wrong Category</button>
+        </div>
+
+        <textarea id="debugNotesInput" rows="4" style="width:100%; box-sizing:border-box; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:10px; color:var(--text-primary); font-size:13px; line-height:1.5; resize:vertical; outline:none; font-family:inherit;" placeholder="e.g. This was an ICICI UPI credit from Sam repaying his dinner bill. Counterparty should be Sam."></textarea>
+      </div>
+      <div class="modal-actions" style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-secondary" onclick="closeDevNotesModal()" style="height:32px; padding:0 12px; font-size:12px;">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnSaveDevNotes" onclick="saveDevNotes()" style="height:32px; padding:0 14px; font-size:12px; font-weight:600; background:linear-gradient(135deg, #F59E0B, #D97706); border-color:#F59E0B; color:#000;">💾 Save Notes</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="toast-container"></div>
 
-  <script src="/app.js?v=20261002_03"></script>
+  <script src="/app.js?v=20261004_debug"></script>
 </body>
 </html>

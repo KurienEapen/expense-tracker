@@ -85,6 +85,56 @@ def test_ingest_duplicate_idempotency_returns_duplicate_status(client):
     assert res2.json()["status"] == "duplicate"
     assert res2.json()["raw_id"] == raw_id
 
+def test_ingest_telephony_clock_jitter_returns_duplicate_status(client):
+    """Simulates Android telephony jitter where broadcast vs backfill timestamps differ by a few seconds."""
+    now_ts = int(time.time())
+    received_ms_broadcast = now_ts * 1000 + 2159
+    received_ms_backfill = now_ts * 1000  # rounded
+    sender = "PLUXEE-S"
+    body = "Rs. 111.00 spent from Pluxee Meal wallet, card no.xx1111 on 2-11-2026 10:00:00 at SWIGGY"
+    
+    # 1. Ingest broadcast
+    payload1 = {
+        "idempotency_key": "raw_client_hash_1",
+        "source": "sms",
+        "sender": sender,
+        "body": body,
+        "received_at_ms": received_ms_broadcast,
+        "device_tz": "Asia/Kolkata"
+    }
+    raw_body1 = json.dumps(payload1, separators=(',', ':')).encode("utf-8")
+    sig1 = calculate_hmac_signature(settings.BOOTSTRAP_DEVICE_SECRET, str(now_ts), raw_body1)
+    res1 = client.post("/api/v1/ingest", content=raw_body1, headers={
+        "X-Device-Id": settings.BOOTSTRAP_DEVICE_ID,
+        "X-Timestamp": str(now_ts),
+        "X-Signature": sig1,
+        "Content-Type": "application/json"
+    })
+    assert res1.status_code == 200
+    assert res1.json()["status"] == "stored"
+    stored_id = res1.json()["raw_id"]
+
+    # 2. Ingest backfill with different timestamp and client hash
+    payload2 = {
+        "idempotency_key": "raw_client_hash_2",
+        "source": "sms",
+        "sender": sender,
+        "body": body,
+        "received_at_ms": received_ms_backfill,
+        "device_tz": "Asia/Kolkata"
+    }
+    raw_body2 = json.dumps(payload2, separators=(',', ':')).encode("utf-8")
+    sig2 = calculate_hmac_signature(settings.BOOTSTRAP_DEVICE_SECRET, str(now_ts), raw_body2)
+    res2 = client.post("/api/v1/ingest", content=raw_body2, headers={
+        "X-Device-Id": settings.BOOTSTRAP_DEVICE_ID,
+        "X-Timestamp": str(now_ts),
+        "X-Signature": sig2,
+        "Content-Type": "application/json"
+    })
+    assert res2.status_code == 200
+    assert res2.json()["status"] == "duplicate"
+    assert res2.json()["raw_id"] == stored_id
+
 def test_ingest_rejects_invalid_signature(client):
     now_ts = int(time.time())
     payload = {

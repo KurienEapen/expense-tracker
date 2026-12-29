@@ -34,17 +34,31 @@ class TransactionResponse(BaseModel):
     my_share_inr: Optional[float] = None
     reimbursable_inr: float = 0.0
     split_ratio_label: Optional[str] = None
+    is_repayment_candidate: bool = False
+    counterparty: Optional[str] = None
+    needs_review: bool = False
     location_lat: Optional[float] = None
     location_lng: Optional[float] = None
     location_name: Optional[str] = None
     location_address: Optional[str] = None
     raw_body: Optional[str] = None
     raw_sender: Optional[str] = None
+    notes: Optional[str] = None
     tags: List[str] = []
     tag_details: List[dict] = []
 
     @classmethod
     def from_orm_model(cls, t: Transaction) -> "TransactionResponse":
+        from app.parser.normalizer import extract_counterparty, is_self_account_transfer
+        raw_body_text = t.raw_message.body if t.raw_message else ""
+        counterparty = t.merchant_clean or extract_counterparty(raw_body_text)
+        is_self = is_self_account_transfer(counterparty, raw_body_text)
+        is_repay_cand = False
+        cat_lower = (t.category or "").lower()
+        if (t.transaction_type == "credit" or "transfer" in cat_lower) and "repayment" not in cat_lower:
+            if counterparty and not is_self and t.review_source != "user_dismissed_repayment":
+                is_repay_cand = True
+
         my_share = (t.my_share_paise / 100.0) if getattr(t, 'my_share_paise', None) is not None else (t.amount_paise / 100.0)
         reimbursable = (getattr(t, 'reimbursable_paise', 0) or 0) / 100.0
         return cls(
@@ -58,8 +72,8 @@ class TransactionResponse(BaseModel):
             amount_paise=t.amount_paise,
             amount_inr=t.amount_paise / 100.0,
             currency=t.currency,
-            merchant_raw=t.merchant_raw,
-            merchant_clean=t.merchant_clean,
+            merchant_raw=t.merchant_raw or counterparty,
+            merchant_clean=t.merchant_clean or counterparty,
             category=t.category,
             transacted_at_utc=t.transacted_at_utc,
             parsed_by_template_id=t.parsed_by_template_id,
@@ -69,12 +83,16 @@ class TransactionResponse(BaseModel):
             my_share_inr=my_share,
             reimbursable_inr=reimbursable,
             split_ratio_label=getattr(t, 'split_ratio_label', None),
+            is_repayment_candidate=is_repay_cand,
+            counterparty=counterparty,
+            needs_review=t.needs_review or is_repay_cand,
             location_lat=getattr(t, 'location_lat', None),
             location_lng=getattr(t, 'location_lng', None),
             location_name=getattr(t, 'location_name', None),
             location_address=getattr(t, 'location_address', None),
-            raw_body=t.raw_message.body if t.raw_message else None,
+            raw_body=raw_body_text if raw_body_text else None,
             raw_sender=t.raw_message.sender if t.raw_message else None,
+            notes=getattr(t, 'notes', None),
             tags=[tg.name for tg in t.tags] if getattr(t, 'tags', None) else [],
             tag_details=[{"id": tg.id, "name": tg.name, "color": tg.color, "icon": tg.icon} for tg in t.tags] if getattr(t, 'tags', None) else [],
         )
@@ -141,7 +159,8 @@ def list_transactions(
             (Transaction.merchant_raw.ilike(s)) |
             (Transaction.merchant_clean.ilike(s)) |
             (Transaction.issuer.ilike(s)) |
-            (Transaction.category.ilike(s))
+            (Transaction.category.ilike(s)) |
+            (Transaction.notes.ilike(s))
         )
 
     query = query.order_by(Transaction.transacted_at_utc.desc())
@@ -169,9 +188,13 @@ def get_summary_stats(db: Session = Depends(get_db)):
         (t.reimbursable_paise or 0)
         for t in all_txns if t.transaction_type == "debit"
     )
+    repaid_paise = sum(
+        t.amount_paise for t in all_txns
+        if t.transaction_type == "credit" and (t.category in ["Repayments", "Repayment"])
+    )
 
     total_spend_inr = round(total_personal_paise / 100.0, 2)
-    net_receivables_inr = round(reimbursable_paise / 100.0, 2)
+    net_receivables_inr = max(0.0, round((reimbursable_paise - repaid_paise) / 100.0, 2))
     unreviewed_count = sum(1 for t in all_txns if t.needs_review)
 
     # Category breakdown
@@ -284,6 +307,41 @@ def export_transactions_csv(
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
 
+class UpdateNotesRequest(BaseModel):
+    notes: Optional[str] = None
+
+@router.get("/debug/notes", response_model=List[TransactionResponse])
+def list_transactions_with_notes(
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db)
+):
+    """
+    Retrieves transactions with developer notes for parsing and classification tuning.
+    """
+    txns = db.query(Transaction).filter(
+        Transaction.notes.isnot(None),
+        Transaction.notes != ""
+    ).order_by(Transaction.transacted_at_utc.desc()).limit(limit).all()
+    return [TransactionResponse.from_orm_model(t) for t in txns]
+
+@router.put("/{txn_id}/notes", response_model=TransactionResponse)
+@router.post("/{txn_id}/notes", response_model=TransactionResponse)
+def update_transaction_notes(
+    txn_id: int,
+    payload: UpdateNotesRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Save developer / user feedback notes to fine-tune parsing and classification algorithms.
+    """
+    txn = db.query(Transaction).filter(Transaction.id == txn_id).first()
+    if not txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    txn.notes = payload.notes.strip() if (payload.notes and payload.notes.strip()) else None
+    db.commit()
+    db.refresh(txn)
+    return TransactionResponse.from_orm_model(txn)
+
 @router.get("/{txn_id}", response_model=TransactionResponse)
 def get_transaction(txn_id: int, db: Session = Depends(get_db)):
     """
@@ -356,6 +414,63 @@ def unsplit_transaction(
     txn.my_share_paise = None
     txn.reimbursable_paise = 0
     txn.split_ratio_label = None
+    txn.updated_at_utc = datetime.utcnow()
+
+    db.commit()
+    db.refresh(txn)
+    return TransactionResponse.from_orm_model(txn)
+
+@router.post("/{txn_id}/repayment", response_model=TransactionResponse)
+def mark_transaction_as_repayment(
+    txn_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Marks an inbound transfer / credit as a repayment for shared group expenses.
+    Updates category to Repayments and recalculates group receivables pool.
+    """
+    txn = db.query(Transaction).filter(Transaction.id == txn_id).first()
+    if not txn:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Transaction {txn_id} not found"
+        )
+    
+    from app.parser.normalizer import extract_counterparty
+    cp = txn.merchant_clean or (extract_counterparty(txn.raw_message.body) if txn.raw_message else None) or "Friend"
+    if not txn.merchant_clean:
+        txn.merchant_clean = cp
+
+    txn.category = "Repayments"
+    txn.needs_review = False
+    txn.review_source = "user_repayment"
+    txn.reviewed_at_utc = datetime.utcnow()
+    note_msg = f"Repayment from {cp}"
+    txn.notes = f"{txn.notes} | {note_msg}" if txn.notes else note_msg
+    txn.updated_at_utc = datetime.utcnow()
+
+    db.commit()
+    db.refresh(txn)
+    return TransactionResponse.from_orm_model(txn)
+
+@router.post("/{txn_id}/dismiss_repayment", response_model=TransactionResponse)
+def dismiss_transaction_repayment(
+    txn_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Dismisses the repayment prompt, keeping the transaction as a standard personal transfer.
+    """
+    txn = db.query(Transaction).filter(Transaction.id == txn_id).first()
+    if not txn:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Transaction {txn_id} not found"
+        )
+
+    txn.needs_review = False
+    txn.review_source = "user_dismissed_repayment"
+    txn.reviewed_at_utc = datetime.utcnow()
     txn.updated_at_utc = datetime.utcnow()
 
     db.commit()

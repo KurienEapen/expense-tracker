@@ -92,6 +92,34 @@ class CategoryActionReceiver : BroadcastReceiver() {
                             }
                         }
                     }
+                    ACTION_MARK_REPAYMENT -> {
+                        val reqBody = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+                        val request = Request.Builder()
+                            .url("$serverUrl/api/v1/transactions/$txnId/repayment")
+                            .post(reqBody)
+                            .build()
+                        httpClient.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                Log.i(TAG, "Successfully marked txn #$txnId as repayment")
+                            } else {
+                                Log.w(TAG, "Failed to mark repayment #$txnId: HTTP ${response.code}")
+                            }
+                        }
+                    }
+                    ACTION_DISMISS_REPAYMENT -> {
+                        val reqBody = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+                        val request = Request.Builder()
+                            .url("$serverUrl/api/v1/transactions/$txnId/dismiss_repayment")
+                            .post(reqBody)
+                            .build()
+                        httpClient.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                Log.i(TAG, "Successfully dismissed repayment for txn #$txnId")
+                            } else {
+                                Log.w(TAG, "Failed to dismiss repayment #$txnId: HTTP ${response.code}")
+                            }
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Network exception handling notification action ($actionType): ${e.message}")
@@ -110,5 +138,7 @@ class CategoryActionReceiver : BroadcastReceiver() {
         const val ACTION_CATEGORIZE = "categorize"
         const val ACTION_SPLIT_HALF = "split_half"
         const val ACTION_DISMISS_NOT_EXPENSE = "dismiss_not_expense"
+        const val ACTION_MARK_REPAYMENT = "mark_repayment"
+        const val ACTION_DISMISS_REPAYMENT = "dismiss_repayment"
     }
 }

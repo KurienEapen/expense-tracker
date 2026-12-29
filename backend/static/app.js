@@ -33,12 +33,18 @@ function getTagSvg(iconKey, size = 13) {
   return svg.replace(/width="\d+" height="\d+"/, `width="${size}" height="${size}"`);
 }
 
+let recentTxnsCache = [];
+let allTxnsCache = [];
+let unreviewedCache = [];
+const promptedRepayTxnIds = new Set();
+
 document.addEventListener('DOMContentLoaded', () => {
   initAppTitle();
   loadCategoryCatalog();
   loadSummaryStats();
   checkActiveTripBanner();
   populateTagFilter();
+  updateDebugModeUI();
   loadRecentTransactions();
   loadUnreviewedQueue();
   setupDragAndDrop();
@@ -276,6 +282,8 @@ async function loadRecentTransactions() {
     const tbody = document.getElementById('recentTransactionsTable');
     const mobileList = document.getElementById('recentTransactionsMobile');
 
+    recentTxnsCache = items || [];
+
     if (!items || items.length === 0) {
       if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:24px;">No transactions recorded. Sync from phone app or upload statement.</td></tr>`;
       if (mobileList) mobileList.innerHTML = `<div style="text-align:center; color:var(--text-muted); padding:24px;">No transactions recorded.</div>`;
@@ -284,6 +292,8 @@ async function loadRecentTransactions() {
 
     if (tbody) tbody.innerHTML = items.map(t => renderTransactionRow(t, false)).join('');
     if (mobileList) mobileList.innerHTML = items.map(t => renderMobileTransactionCard(t)).join('');
+
+    checkAndPromptRepayment(items);
   } catch (err) {
     console.error('Failed loading recent transactions:', err);
   }
@@ -308,6 +318,7 @@ async function loadFullTransactions() {
     const res = await fetch(url);
     if (!res.ok) return;
     const items = await res.json();
+    allTxnsCache = items || [];
 
     const tbody = document.getElementById('fullTransactionsTable');
     const mobileList = document.getElementById('fullTransactionsMobile');
@@ -375,6 +386,25 @@ function renderTransactionRow(t, showAction) {
     `;
   }
 
+  let repaymentBadgeHtml = '';
+  if (t.is_repayment_candidate) {
+    const cp = t.counterparty || merchant;
+    repaymentBadgeHtml = `
+      <div style="margin-top:4px;">
+        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:rgba(16, 185, 129, 0.12); color:#10B981; border:1px solid rgba(16, 185, 129, 0.35); border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" title="Mark as Repayment from ${escapeHtml(cp)}">
+          💰 Repayment from ${escapeHtml(cp)}?
+        </button>
+      </div>
+    `;
+  } else if (categoryStr.toLowerCase() === 'repayments' || categoryStr.toLowerCase() === 'repayment') {
+    const cp = t.counterparty || merchant;
+    repaymentBadgeHtml = `
+      <div style="font-size:11px; color:#10B981; margin-top:3px; display:inline-flex; align-items:center; gap:4px; background:rgba(16, 185, 129, 0.08); padding:2px 8px; border-radius:4px; border:1px solid rgba(16, 185, 129, 0.2);">
+        🤝 Repayment (${escapeHtml(cp)})
+      </div>
+    `;
+  }
+
   // Tags pill HTML (Impeccable standard: Author-styled SVG tag pills & inline non-modal popover trigger)
   let tagsHtml = '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:4px;">';
   const tagList = (t.tag_details && t.tag_details.length > 0)
@@ -397,11 +427,28 @@ function renderTransactionRow(t, showAction) {
   tagsHtml += `<button class="btn-tag-action" onclick="toggleTagPopover(event, ${t.id})" title="Attach Tag">${SVG_ICONS.plus} Tag</button></div>`;
 
   let actionButtonsHtml = '';
+  if (t.is_repayment_candidate) {
+    actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid #10B981; background:rgba(16, 185, 129, 0.12); color:#10B981; cursor:pointer;" onclick="promptRepaymentModal(${t.id})" title="Mark as Repayment">💰</button>`;
+  }
   if (isSplittable && !t.is_split) {
     actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border-subtle); background:var(--bg-app); cursor:pointer;" onclick="toggleTxnSplitControls(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`;
   }
   if (showAction) {
     actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; margin-left:4px;" onclick="dismissTxnDirect(${t.id})" title="Dismiss as Non-Expense"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>`;
+  }
+
+  let debugButtonsHtml = '';
+  if (isDevDebugMode()) {
+    const hasNote = Boolean(t.notes);
+    const notePreview = hasNote ? (t.notes.length > 25 ? t.notes.substring(0, 22) + '...' : t.notes) : '';
+    debugButtonsHtml = `
+      <div style="display:inline-flex; align-items:center; gap:4px; margin-top:4px;">
+        <button onclick="openRawMessageDebug(${t.id})" class="btn-debug-action" title="Inspect Raw Inbound SMS/Payload & Parser Diagnostics">🔍 Raw</button>
+        <button onclick="openDevNotesModal(${t.id})" class="btn-debug-action btn-debug-notes ${hasNote ? 'debug-has-note' : ''}" title="${hasNote ? 'Edit Notes: ' + escapeHtml(t.notes) : 'Add Classification Feedback Note'}">
+          📝 ${hasNote ? 'Note: ' + escapeHtml(notePreview) : 'Dev Note'}
+        </button>
+      </div>
+    `;
   }
 
   return `
@@ -410,7 +457,9 @@ function renderTransactionRow(t, showAction) {
         ${escapeHtml(merchant)}
         ${locationBadgeHtml}
         ${splitBadgeHtml}
+        ${repaymentBadgeHtml}
         ${tagsHtml}
+        ${debugButtonsHtml}
       </td>
       <td><span class="chip" style="min-height:26px; padding:2px 8px; font-size:11px; margin:0; display:inline-flex; align-items:center;">${escapeHtml(categoryStr)}</span></td>
       <td><span class="issuer-badge">${escapeHtml(issuerStr)}</span></td>
@@ -482,12 +531,46 @@ function renderMobileTransactionCard(t) {
   });
   mobTagsHtml += `<button class="btn-tag-action" style="font-size:10px; padding:1px 5px;" onclick="toggleTagPopover(event, ${t.id})" title="Attach Tag">${SVG_ICONS.plus} Tag</button></div>`;
 
+  let mobRepaymentBadgeHtml = '';
+  if (t.is_repayment_candidate) {
+    const cp = t.counterparty || merchant;
+    mobRepaymentBadgeHtml = `
+      <div style="margin-top:4px;">
+        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:rgba(16, 185, 129, 0.12); color:#10B981; border:1px solid rgba(16, 185, 129, 0.35); border-radius:4px; cursor:pointer;" title="Mark as Repayment from ${escapeHtml(cp)}">
+          💰 Repayment from ${escapeHtml(cp)}?
+        </button>
+      </div>
+    `;
+  } else if (categoryStr.toLowerCase() === 'repayments' || categoryStr.toLowerCase() === 'repayment') {
+    const cp = t.counterparty || merchant;
+    mobRepaymentBadgeHtml = `
+      <div style="font-size:11px; color:#10B981; margin-top:3px; display:inline-flex; align-items:center; gap:4px; background:rgba(16, 185, 129, 0.08); padding:2px 8px; border-radius:4px; border:1px solid rgba(16, 185, 129, 0.2);">
+        🤝 Repayment (${escapeHtml(cp)})
+      </div>
+    `;
+  }
+
+  let mobDebugHtml = '';
+  if (isDevDebugMode()) {
+    const hasNote = Boolean(t.notes);
+    mobDebugHtml = `
+      <div style="display:flex; align-items:center; gap:6px; margin-top:6px; padding-top:4px; border-top:1px dashed var(--border-subtle);">
+        <button onclick="openRawMessageDebug(${t.id})" class="btn-debug-action" style="font-size:10px;">🔍 Raw</button>
+        <button onclick="openDevNotesModal(${t.id})" class="btn-debug-action btn-debug-notes ${hasNote ? 'debug-has-note' : ''}" style="font-size:10px;">
+          📝 ${hasNote ? 'Edit Note' : 'Dev Note'}
+        </button>
+        ${hasNote ? `<span style="font-size:10px; color:#F59E0B; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:140px;">${escapeHtml(t.notes)}</span>` : ''}
+      </div>
+    `;
+  }
+
   return `
     <div class="mobile-txn-card">
       <div class="mobile-txn-top">
         <span class="mobile-txn-merchant">
           ${escapeHtml(merchant)}
           ${locationBadgeHtml}
+          ${mobRepaymentBadgeHtml}
         </span>
         <span class="mobile-txn-amount">${amountFormatted}</span>
       </div>
@@ -500,6 +583,7 @@ function renderMobileTransactionCard(t) {
         <span>${dateFormatted}</span>
       </div>
       ${mobTagsHtml}
+      ${mobDebugHtml}
       ${splitControlsHtml}
     </div>
   `;
@@ -511,6 +595,7 @@ async function loadUnreviewedQueue() {
     const res = await fetch('/api/v1/categories/unreviewed');
     if (!res.ok) return;
     const items = await res.json();
+    unreviewedCache = items || [];
 
     const container = document.getElementById('unreviewedCardsContainer');
     const badge = document.getElementById('reviewQueueBadge');
@@ -555,6 +640,16 @@ async function loadUnreviewedQueue() {
           </div>
 
           ${rawText ? `<div style="font-size:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:10px; color:var(--text-secondary); line-height:1.4;">${escapeHtml(rawText)}</div>` : ''}
+
+          ${t.is_repayment_candidate ? `
+            <div style="background:rgba(16, 185, 129, 0.1); border:1px solid rgba(16, 185, 129, 0.28); border-radius:var(--radius-sm); padding:8px 12px; margin:4px 0; display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span style="font-weight:600; font-size:12px; color:#10B981;">💰 Potential Repayment from ${escapeHtml(t.counterparty || merchant)}</span>
+                <div style="font-size:11px; color:var(--text-muted);">Incoming transfer of ${amountFormatted}. Was this a repayment?</div>
+              </div>
+              <button onclick="promptRepaymentModal(${t.id})" class="btn btn-primary" style="background:#10B981; border-color:#10B981; color:#fff; font-size:12px; height:28px; padding:0 12px; cursor:pointer;">✅ Mark Repayment</button>
+            </div>
+          ` : ''}
 
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:4px;">
             <div style="display:flex; flex-wrap:wrap; gap:6px;">
@@ -1650,6 +1745,313 @@ function closeConfirmDialog(event) {
   }
   const modal = document.getElementById('confirmDialog');
   if (modal) modal.style.display = 'none';
+}
+
+// --- Repayment Dialog & Review Functions ---
+let currentRepaymentTxn = null;
+
+function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
+  let counterparty = counterpartyOpt;
+  let amountInr = amountInrOpt;
+
+  if (!counterparty || amountInr === undefined) {
+    const t = (recentTxnsCache || []).concat(allTxnsCache || []).find(x => x.id === txnId);
+    if (t) {
+      counterparty = t.counterparty || t.merchant_clean || 'Sender';
+      amountInr = t.amount_inr;
+    } else {
+      counterparty = counterparty || 'Friend';
+      amountInr = amountInr || 0;
+    }
+  }
+
+  currentRepaymentTxn = { id: txnId, counterparty, amountInr };
+  const modal = document.getElementById('repaymentDialog');
+  const title = document.getElementById('repaymentDialogTitle');
+  const body = document.getElementById('repaymentDialogBody');
+  const confirmBtn = document.getElementById('btnConfirmRepayment');
+  const dismissBtn = document.getElementById('btnDismissRepayment');
+
+  if (!modal) return;
+
+  const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amountInr);
+
+  title.textContent = `Repayment from ${counterparty}?`;
+  body.innerHTML = `
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; padding:12px; background:var(--bg-app); border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
+        <div>
+          <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted);">Inbound Transfer</div>
+          <div style="font-weight:600; font-size:14px; color:var(--text-primary); margin-top:2px;">${escapeHtml(counterparty)}</div>
+        </div>
+        <div style="font-family:var(--font-mono); font-size:18px; font-weight:700; color:#10B981;">
+          +${formattedAmount}
+        </div>
+      </div>
+      <p style="margin:0; font-size:13px; color:var(--text-secondary); line-height:1.5;">
+        You received <strong>${formattedAmount}</strong> from <strong>${escapeHtml(counterparty)}</strong>. Is this a repayment for money owed to you?
+      </p>
+      <div style="font-size:12px; color:var(--text-muted); padding:8px 10px; background:rgba(16, 185, 129, 0.08); border-left:3px solid #10B981; border-radius:0 4px 4px 0;">
+        💡 Marking this as Repayment will offset your <strong>Group Receivables Pool</strong> and ensure this credit does not distort expense totals.
+      </div>
+    </div>
+  `;
+
+  confirmBtn.onclick = async () => {
+    try {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Recording...';
+      const res = await fetch(`/api/v1/transactions/${txnId}/repayment`, { method: 'POST' });
+      if (!res.ok) throw new Error('Failed to mark repayment');
+      closeRepaymentDialog();
+      showToast(`✅ Marked ${formattedAmount} from ${counterparty} as Repayment`, 'success');
+      await loadSummaryStats();
+      await loadRecentTransactions();
+      await loadFullTransactions();
+      const revSec = document.getElementById('sectionReviewQueue');
+      if (revSec && revSec.style.display !== 'none') {
+        await loadUnreviewedQueue();
+      }
+    } catch (e) {
+      showToast('Error marking repayment: ' + e.message, 'danger');
+    } finally {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '✅ Mark as Repayment';
+    }
+  };
+
+  dismissBtn.onclick = async () => {
+    try {
+      dismissBtn.disabled = true;
+      await fetch(`/api/v1/transactions/${txnId}/dismiss_repayment`, { method: 'POST' });
+      closeRepaymentDialog();
+      showToast('Kept as standard personal transfer.', 'info');
+      await loadRecentTransactions();
+      await loadFullTransactions();
+      const revSec = document.getElementById('sectionReviewQueue');
+      if (revSec && revSec.style.display !== 'none') {
+        await loadUnreviewedQueue();
+      }
+    } catch (e) {
+      closeRepaymentDialog();
+    } finally {
+      dismissBtn.disabled = false;
+    }
+  };
+
+  modal.style.display = 'flex';
+}
+
+function closeRepaymentDialog(event) {
+  if (event && event.target && event.target.id !== 'repaymentDialog' && !event.target.closest('.btn-icon-only') && !event.target.closest('#btnDismissRepayment')) {
+    return;
+  }
+  const modal = document.getElementById('repaymentDialog');
+  if (modal) modal.style.display = 'none';
+  currentRepaymentTxn = null;
+}
+
+function checkAndPromptRepayment(items) {
+  if (!items || items.length === 0) return;
+  const pendingRepay = items.find(t => t.is_repayment_candidate && !promptedRepayTxnIds.has(t.id));
+  if (pendingRepay) {
+    promptedRepayTxnIds.add(pendingRepay.id);
+    setTimeout(() => {
+      promptRepaymentModal(pendingRepay.id, pendingRepay.counterparty || pendingRepay.merchant_clean || 'Friend', pendingRepay.amount_inr);
+    }, 400);
+  }
+}
+
+// --- Development Debug Mode & Raw Message Inspector Functions ---
+let currentDebugTxn = null;
+let currentNotesTxnId = null;
+
+function isDevDebugMode() {
+  return localStorage.getItem('adultmoney_debug_mode') === 'true';
+}
+
+function toggleDebugMode(explicitState) {
+  const current = isDevDebugMode();
+  const next = explicitState !== undefined ? Boolean(explicitState) : !current;
+  localStorage.setItem('adultmoney_debug_mode', next ? 'true' : 'false');
+  updateDebugModeUI();
+  // Re-render transactions views to display or remove debug action buttons
+  loadRecentTransactions();
+  const txSec = document.getElementById('sectionTransactions');
+  if (txSec && txSec.style.display !== 'none') {
+    loadFullTransactions();
+  }
+  const revSec = document.getElementById('sectionReviewQueue');
+  if (revSec && revSec.style.display !== 'none') {
+    loadUnreviewedQueue();
+  }
+  showToast(next ? '🛠️ Developer Debug Mode Enabled' : 'Debug Mode Disabled', 'info');
+}
+
+function updateDebugModeUI() {
+  const active = isDevDebugMode();
+  const toggleBtn = document.getElementById('btnDebugModeToggle');
+  const badge = document.getElementById('debugModeStatusBadge');
+  const banner = document.getElementById('debugModeBanner');
+
+  if (toggleBtn) {
+    if (active) {
+      toggleBtn.classList.add('active');
+    } else {
+      toggleBtn.classList.remove('active');
+    }
+  }
+  if (badge) {
+    badge.textContent = active ? 'ON' : 'OFF';
+  }
+  if (banner) {
+    banner.style.display = active ? 'flex' : 'none';
+  }
+}
+
+async function openRawMessageDebug(txnId) {
+  let t = (recentTxnsCache || []).concat(allTxnsCache || []).concat(unreviewedCache || []).find(x => x.id === txnId);
+  if (!t) {
+    try {
+      const res = await fetch(`/api/v1/transactions/${txnId}`);
+      if (res.ok) t = await res.json();
+    } catch (e) {}
+  }
+  if (!t) {
+    showToast('Transaction details unavailable', 'danger');
+    return;
+  }
+  currentDebugTxn = t;
+
+  const modal = document.getElementById('debugRawModal');
+  if (!modal) return;
+
+  document.getElementById('debugModalTxnId').textContent = `Txn #${t.id}`;
+  document.getElementById('debugModalSender').textContent = t.raw_sender || t.issuer || '--';
+  document.getElementById('debugModalTemplate').textContent = t.parsed_by_template_id || 'generic_fallback';
+  document.getElementById('debugModalConfidence').textContent = `${Math.round((t.parser_confidence || 0) * 100)}%`;
+  document.getElementById('debugModalRawMsgId').textContent = t.raw_message_id ? `#${t.raw_message_id}` : '--';
+
+  const rawTextElem = document.getElementById('debugRawMessageText');
+  rawTextElem.textContent = t.raw_body || '(No raw message body recorded)';
+
+  const parsedBreakdown = document.getElementById('debugModalParsedBreakdown');
+  parsedBreakdown.innerHTML = `
+    <div><strong>Type:</strong> ${t.transaction_type} • <strong>Amount:</strong> ₹${t.amount_inr} • <strong>Category:</strong> ${escapeHtml(t.category || 'Uncategorized')}</div>
+    <div><strong>Clean Merchant / Counterparty:</strong> ${escapeHtml(t.merchant_clean || t.counterparty || 'None')}</div>
+    ${t.notes ? `<div style="margin-top:4px; color:#F59E0B;"><strong>Current Notes:</strong> ${escapeHtml(t.notes)}</div>` : ''}
+  `;
+
+  const btnOpenNotes = document.getElementById('btnDebugOpenNotesFromRaw');
+  if (btnOpenNotes) {
+    btnOpenNotes.onclick = () => {
+      closeRawMessageDebug();
+      openDevNotesModal(t.id);
+    };
+  }
+
+  modal.style.display = 'flex';
+}
+
+function closeRawMessageDebug(event) {
+  if (event && event.target && event.target.id !== 'debugRawModal' && !event.target.closest('.btn-icon-only')) {
+    return;
+  }
+  const modal = document.getElementById('debugRawModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function copyRawMessageText() {
+  if (!currentDebugTxn || !currentDebugTxn.raw_body) {
+    showToast('No raw message to copy', 'warning');
+    return;
+  }
+  navigator.clipboard.writeText(currentDebugTxn.raw_body).then(() => {
+    showToast('📋 Copied raw message to clipboard', 'success');
+  }).catch(() => {
+    showToast('Failed to copy to clipboard', 'danger');
+  });
+}
+
+async function openDevNotesModal(txnId) {
+  let t = (recentTxnsCache || []).concat(allTxnsCache || []).concat(unreviewedCache || []).find(x => x.id === txnId);
+  if (!t) {
+    try {
+      const res = await fetch(`/api/v1/transactions/${txnId}`);
+      if (res.ok) t = await res.json();
+    } catch (e) {}
+  }
+  currentNotesTxnId = txnId;
+
+  const modal = document.getElementById('debugNotesModal');
+  if (!modal) return;
+
+  document.getElementById('debugNotesTxnBadge').textContent = `Txn #${txnId}`;
+  const input = document.getElementById('debugNotesInput');
+  input.value = t && t.notes ? t.notes : '';
+
+  modal.style.display = 'flex';
+  setTimeout(() => input.focus(), 60);
+}
+
+function closeDevNotesModal(event) {
+  if (event && event.target && event.target.id !== 'debugNotesModal' && !event.target.closest('.btn-icon-only')) {
+    return;
+  }
+  const modal = document.getElementById('debugNotesModal');
+  if (modal) modal.style.display = 'none';
+  currentNotesTxnId = null;
+}
+
+function insertNotesPreset(presetText) {
+  const input = document.getElementById('debugNotesInput');
+  if (!input) return;
+  if (!input.value.includes(presetText)) {
+    input.value = presetText + input.value;
+  }
+  input.focus();
+}
+
+async function saveDevNotes() {
+  if (!currentNotesTxnId) return;
+  const input = document.getElementById('debugNotesInput');
+  const btn = document.getElementById('btnSaveDevNotes');
+  const noteText = input ? input.value.trim() : '';
+
+  try {
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+    const res = await fetch(`/api/v1/transactions/${currentNotesTxnId}/notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: noteText })
+    });
+    if (!res.ok) throw new Error('Failed to save notes');
+    const updated = await res.json();
+
+    const updateCache = (list) => {
+      const found = (list || []).find(x => x.id === currentNotesTxnId);
+      if (found) {
+        found.notes = updated.notes;
+      }
+    };
+    updateCache(recentTxnsCache);
+    updateCache(allTxnsCache);
+    updateCache(unreviewedCache);
+
+    closeDevNotesModal();
+    showToast(noteText ? '📝 Dev note saved for classification tuning' : 'Note cleared', 'success');
+    await loadRecentTransactions();
+    const txSec = document.getElementById('sectionTransactions');
+    if (txSec && txSec.style.display !== 'none') {
+      await loadFullTransactions();
+    }
+  } catch (err) {
+    showToast('Error saving note: ' + err.message, 'danger');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '💾 Save Notes';
+  }
 }
 
 function promptDeleteTag(tagId, event) {

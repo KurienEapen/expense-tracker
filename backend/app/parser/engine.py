@@ -9,6 +9,8 @@ from app.parser.normalizer import (
     clean_merchant,
     normalize_sender,
     parse_date,
+    extract_counterparty,
+    is_self_account_transfer,
 )
 from app.parser.registry import CompiledTemplate, get_registry
 
@@ -133,6 +135,11 @@ def parse_with_fallback(
     if merch_match:
         merchant_raw = merch_match.group(1).strip()
         merchant_clean_val = clean_merchant(merchant_raw)
+    elif txn_type == "credit":
+        cp = extract_counterparty(body)
+        if cp:
+            merchant_raw = cp
+            merchant_clean_val = cp
 
     norm_sender = normalize_sender(sender)
     issuer = norm_sender if norm_sender else "Unknown"

@@ -1,3 +1,6 @@
+import json
+import os
+from pathlib import Path
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -54,6 +57,59 @@ def amount_to_paise(amt: Union[str, float, int, Decimal]) -> int:
     if not match:
         return 0
     return int(Decimal(match.group(1)) * 100)
+
+INBOUND_TRANSFER_PATTERNS = [
+    re.compile(r':\s*([A-Za-z0-9\s@\._-]{2,40}?)\s+(?:has paid you|paid you)', re.IGNORECASE),
+    re.compile(r'(?:transfer from|from)\s+([A-Za-z0-9\s@\._-]{2,40}?)(?:\.|\s+UPI|\s+Ref|\s+on|\s+-|$)', re.IGNORECASE),
+    re.compile(r'NEFT\s+[A-Za-z0-9]+\s+([A-Za-z\s]{3,35})\.\s+A/c Bal', re.IGNORECASE),
+]
+
+SELF_TRANSFER_KEYWORDS = [
+    "self transfer",
+    "self", "own account"
+]
+
+def _own_names() -> list:
+    """The user's name spellings, from a local file that is not in git."""
+    default = Path(__file__).resolve().parents[2] / "own_accounts.json"
+    try:
+        data = json.loads(Path(os.environ.get("OWN_ACCOUNTS_FILE", default)).read_text())
+    except (OSError, ValueError):
+        return []
+    return [n.lower() for n in data.get("names", [])]
+
+def extract_counterparty(body: str) -> Optional[str]:
+    """
+    Extracts the payer or counterparty from an inbound credit or transfer notification.
+    """
+    if not body:
+        return None
+    for pat in INBOUND_TRANSFER_PATTERNS:
+        match = pat.search(body)
+        if match:
+            raw_name = match.group(1).strip()
+            raw_name = re.sub(r"^(?:user|customer)\s+", "", raw_name, flags=re.IGNORECASE)
+            raw_name = re.sub(r"[\s\.-]+$", "", raw_name)
+            if len(raw_name) >= 2:
+                if raw_name.isupper() and not re.search(r"\d", raw_name):
+                    raw_name = raw_name.title()
+                return raw_name
+    return None
+
+def is_self_account_transfer(counterparty: Optional[str], body: Optional[str] = None) -> bool:
+    """
+    Checks if an inbound transfer originated from the user's own accounts (names from own_accounts.json).
+    """
+    if counterparty:
+        cp_lower = counterparty.lower()
+        if any(k in cp_lower for k in [*SELF_TRANSFER_KEYWORDS, *_own_names()]):
+            return True
+    if body:
+        body_lower = body.lower()
+        # Look for money to or from the user themself
+        if any(k in body_lower for k in ["self transfer", *_own_names()]):
+            return True
+    return False
 
 def clean_merchant(merchant: Optional[str]) -> Optional[str]:
     """

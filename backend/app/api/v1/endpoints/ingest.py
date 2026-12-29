@@ -38,17 +38,37 @@ def ingest_message(
         received_at_ms=payload.received_at_ms
     )
     
-    # Use client key or canonical key if they match, else prefer canonical
-    idempotency_key = payload.idempotency_key or canonical_key
+    # 2. Check for duplicate idempotency key (both canonical and client-supplied)
+    query_keys = [canonical_key]
+    if payload.idempotency_key and payload.idempotency_key != canonical_key:
+        query_keys.append(payload.idempotency_key)
 
-    # 2. Check for duplicate idempotency key
-    existing = db.query(RawMessage).filter(RawMessage.idempotency_key == idempotency_key).first()
+    existing = db.query(RawMessage).filter(RawMessage.idempotency_key.in_(query_keys)).first()
     if existing:
         return IngestResponse(
             status="duplicate",
             raw_id=existing.id,
             message="Message with this idempotency key was already stored"
         )
+
+    # 2b. Secondary content-based deduplication:
+    # If the exact same message body was already stored from this sender (handling telephony jitter or backfill re-sync)
+    cleaned_body = payload.body.strip()
+    norm_sender = payload.sender.strip().upper()
+    existing_content = db.query(RawMessage).filter(
+        RawMessage.body == cleaned_body
+    ).first()
+    if existing_content:
+        ex_sender = (existing_content.sender or "").strip().upper()
+        if ex_sender == norm_sender or norm_sender in ex_sender or ex_sender in norm_sender:
+            return IngestResponse(
+                status="duplicate",
+                raw_id=existing_content.id,
+                message="Identical message content already ingested from this sender"
+            )
+
+    # Use canonical key as persistent key to maintain uniqueness across backfill and real-time
+    idempotency_key = canonical_key
     
     # 3. Serialize location if provided
     location_json = json.dumps(payload.location.model_dump()) if payload.location else None
@@ -93,12 +113,28 @@ def ingest_message(
             elif amt_inr >= 500:
                 is_split_candidate = True
     
+    # Calculate whether this inbound transfer is an eligible candidate for repayment
+    is_repayment_candidate = False
+    counterparty = None
+    if txn and (txn.transaction_type == "credit" or (txn.category and "transfer" in txn.category.lower())):
+        from app.parser.normalizer import extract_counterparty, is_self_account_transfer
+        cp = extract_counterparty(raw_message.body) or txn.merchant_clean
+        if cp and not is_self_account_transfer(cp, raw_message.body):
+            is_repayment_candidate = True
+            counterparty = cp
+            txn.needs_review = True
+            if not txn.merchant_clean:
+                txn.merchant_clean = cp
+            db.commit()
+
     return IngestResponse(
         status="stored",
         raw_id=raw_message.id,
         parsed_transaction_id=txn.id if txn else None,
         needs_review=txn.needs_review if txn else False,
         is_split_candidate=is_split_candidate,
+        is_repayment_candidate=is_repayment_candidate,
+        counterparty=counterparty,
         merchant=txn.merchant_clean if txn else None,
         amount_inr=(txn.amount_paise / 100.0) if txn else None,
         category=txn.category if txn else None,

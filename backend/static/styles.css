@@ -1111,4 +1111,112 @@ html, body {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* --- Development Debug Mode & Raw Message Inspector --- */
+.btn-debug-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-debug-toggle:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.btn-debug-toggle.active {
+  background: rgba(245, 158, 11, 0.08);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #FBBF24;
+}
+
+.debug-badge-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-app);
+  color: var(--text-muted);
+}
+
+.btn-debug-toggle.active .debug-badge-pill {
+  background: #F59E0B;
+  color: #000;
+}
+
+.debug-mode-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(245, 158, 11, 0.07);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  font-size: 12px;
+  color: #FCD34D;
+  margin-bottom: 16px;
+  animation: modalFadeIn 0.2s ease-out;
+}
+
+.btn-debug-dismiss {
+  background: transparent;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #FCD34D;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.btn-debug-dismiss:hover {
+  background: rgba(245, 158, 11, 0.15);
+}
+
+.btn-debug-action {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(99, 102, 241, 0.12);
+  color: #818CF8;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  transition: all 0.15s ease;
+}
+
+.btn-debug-action:hover {
+  background: rgba(99, 102, 241, 0.25);
+  border-color: #818CF8;
+}
+
+.btn-debug-notes {
+  background: rgba(245, 158, 11, 0.12);
+  color: #FBBF24;
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.btn-debug-notes:hover {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: #FBBF24;
+}
+
+.debug-has-note {
+  border-color: #F59E0B !important;
+  font-weight: 600;
+}
+
 

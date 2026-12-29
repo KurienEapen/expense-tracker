@@ -19,10 +19,12 @@ object CryptoUtils {
     }
 
     /**
-     * Calculates sha256(sender + "|" + body + "|" + received_ts_ms) and returns lowercase hex string.
+     * Calculates sha256(sender.trim().lowercase() + "|" + body.trim().lowercase() + "|" + time_bucket)
+     * where time_bucket is in 5-minute intervals, matching backend canonical deduplication.
      */
     fun computeIdempotencyKey(sender: String, body: String, receivedAtMs: Long): String {
-        val input = "$sender|$body|$receivedAtMs".toByteArray(Charsets.UTF_8)
+        val timeBucket = if (receivedAtMs > 0) receivedAtMs / 300000L else 0L
+        val input = "${sender.trim().lowercase()}|${body.trim().lowercase()}|$timeBucket".toByteArray(Charsets.UTF_8)
         val md = MessageDigest.getInstance("SHA-256")
         val digest = md.digest(input)
         return digest.joinToString("") { "%02x".format(it) }

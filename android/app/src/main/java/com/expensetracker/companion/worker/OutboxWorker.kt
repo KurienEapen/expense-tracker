@@ -120,24 +120,35 @@ class OutboxWorker(
                                         val respJson = JsonParser.parseString(respBodyStr).asJsonObject
                                         val needsReview = respJson.get("needs_review")?.asBoolean ?: false
                                         val isSplitCandidate = respJson.get("is_split_candidate")?.asBoolean ?: false
+                                        val isRepaymentCandidate = respJson.get("is_repayment_candidate")?.asBoolean ?: false
+                                        val counterparty = respJson.get("counterparty")?.let { if (it.isJsonNull) null else it.asString }
                                         val txnId = respJson.get("parsed_transaction_id")?.let { if (it.isJsonNull) -1 else it.asInt } ?: -1
                                         val merchant = respJson.get("merchant")?.let { if (it.isJsonNull) null else it.asString } ?: "Expense"
                                         val amountInr = respJson.get("amount_inr")?.let { if (it.isJsonNull) null else it.asDouble }
                                         val category = respJson.get("category")?.let { if (it.isJsonNull) null else it.asString }
                                         val locationName = respJson.get("location_name")?.let { if (it.isJsonNull) null else it.asString }
 
-                                        val shouldNotify = (needsReview || isSplitCandidate || (amountInr != null && amountInr >= 500.0))
-                                        if (shouldNotify && txnId > 0 && amountInr != null) {
-                                            showExpenseNotification(
+                                        if (isRepaymentCandidate && txnId > 0 && amountInr != null) {
+                                            showRepaymentNotification(
                                                 context = context,
                                                 txnId = txnId,
-                                                merchant = merchant,
-                                                amountInr = amountInr,
-                                                category = category,
-                                                needsReview = needsReview,
-                                                isSplitCandidate = isSplitCandidate,
-                                                locationName = locationName
+                                                counterparty = counterparty ?: merchant,
+                                                amountInr = amountInr
                                             )
+                                        } else {
+                                            val shouldNotify = (needsReview || isSplitCandidate || (amountInr != null && amountInr >= 500.0))
+                                            if (shouldNotify && txnId > 0 && amountInr != null) {
+                                                showExpenseNotification(
+                                                    context = context,
+                                                    txnId = txnId,
+                                                    merchant = merchant,
+                                                    amountInr = amountInr,
+                                                    category = category,
+                                                    needsReview = needsReview,
+                                                    isSplitCandidate = isSplitCandidate,
+                                                    locationName = locationName
+                                                )
+                                            }
                                         }
                                     } catch (e: Exception) {
                                         Log.w(TAG, "Error checking expense review notification: ${e.message}")
@@ -270,6 +281,70 @@ class OutboxWorker(
                     ).build()
                 )
             }
+
+            notifManager.notify(txnId, builder.build())
+        }
+
+        private fun showRepaymentNotification(
+            context: Context,
+            txnId: Int,
+            counterparty: String,
+            amountInr: Double
+        ) {
+            val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Expense Reviews & Repayments",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts for reviewing expenses, splits, and incoming repayments"
+                    enableLights(true)
+                    enableVibration(true)
+                }
+                notifManager.createNotificationChannel(channel)
+            }
+
+            val openIntent = Intent(context, com.expensetracker.companion.ui.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPendingIntent = PendingIntent.getActivity(
+                context,
+                txnId,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            fun buildAction(label: String, actionType: String, reqCode: Int): NotificationCompat.Action {
+                val intent = Intent(context, CategoryActionReceiver::class.java).apply {
+                    putExtra(CategoryActionReceiver.EXTRA_TXN_ID, txnId)
+                    putExtra(CategoryActionReceiver.EXTRA_ACTION_TYPE, actionType)
+                    putExtra(CategoryActionReceiver.EXTRA_AMOUNT_INR, amountInr)
+                    putExtra(CategoryActionReceiver.EXTRA_NOTIFICATION_ID, txnId)
+                }
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    reqCode + (txnId * 100),
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                return NotificationCompat.Action.Builder(0, label, pendingIntent).build()
+            }
+
+            val formattedAmount = String.format(Locale.getDefault(), "₹%.2f", amountInr)
+            val title = "💰 $formattedAmount from $counterparty"
+            val text = "Received via UPI. Mark as a repayment for shared expenses?"
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(openPendingIntent)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .addAction(buildAction("✅ Mark Repayment", CategoryActionReceiver.ACTION_MARK_REPAYMENT, 10))
+                .addAction(buildAction("Personal Transfer", CategoryActionReceiver.ACTION_DISMISS_REPAYMENT, 11))
 
             notifManager.notify(txnId, builder.build())
         }

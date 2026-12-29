@@ -41,3 +41,54 @@ def test_split_and_unsplit_transaction():
     unsplit_data = unsplit_res.json()
     assert unsplit_data["is_split"] is False
     assert unsplit_data["reimbursable_inr"] == 0.0
+
+def test_mark_and_dismiss_repayment():
+    txns_res = client.get("/api/v1/transactions")
+    assert txns_res.status_code == 200
+    txns = txns_res.json()
+    
+    # Find any credit transaction
+    credit_txn = next((t for t in txns if t["transaction_type"] == "credit"), None)
+    if not credit_txn:
+        return
+    
+    txn_id = credit_txn["id"]
+    # 1. Mark as repayment
+    rep_res = client.post(f"/api/v1/transactions/{txn_id}/repayment")
+    assert rep_res.status_code == 200
+    rep_data = rep_res.json()
+    assert rep_data["category"] == "Repayments"
+    assert rep_data["is_repayment_candidate"] is False
+
+    # 2. Dismiss repayment
+    dis_res = client.post(f"/api/v1/transactions/{txn_id}/dismiss_repayment")
+    assert dis_res.status_code == 200
+    dis_data = dis_res.json()
+    assert dis_data["needs_review"] is False
+
+    # Restore original category
+    orig_cat = credit_txn.get("category") or "Transfers"
+    client.post(f"/api/v1/categories/{txn_id}/categorize", json={"category": orig_cat})
+
+def test_transaction_dev_notes():
+    txns = client.get("/api/v1/transactions").json()
+    assert len(txns) > 0
+    txn_id = txns[0]["id"]
+
+    # 1. Update notes
+    res = client.post(f"/api/v1/transactions/{txn_id}/notes", json={"notes": "Test developer classification feedback"})
+    assert res.status_code == 200
+    assert res.json()["notes"] == "Test developer classification feedback"
+
+    # 2. Query debug notes
+    debug_res = client.get("/api/v1/transactions/debug/notes")
+    assert debug_res.status_code == 200
+    notes_list = debug_res.json()
+    assert any(t["id"] == txn_id for t in notes_list)
+
+    # 3. Clear notes
+    clear_res = client.post(f"/api/v1/transactions/{txn_id}/notes", json={"notes": ""})
+    assert clear_res.status_code == 200
+    assert clear_res.json()["notes"] is None
+
+

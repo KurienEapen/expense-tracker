@@ -43,15 +43,25 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
 
     # Check for near-duplicate transaction created from another raw_message
     if not txn:
-        existing_dup = db.query(Transaction).filter(
-            Transaction.issuer == parsed.issuer,
-            Transaction.amount_paise == parsed.amount_paise,
-            Transaction.merchant_raw == parsed.merchant_raw,
-            Transaction.transacted_at_utc == parsed.transacted_at_utc
-        ).first()
-        if existing_dup:
-            logger.info(f"RawMessage #{raw.id} matches existing Transaction #{existing_dup.id}, skipping duplicate insertion")
-            return existing_dup
+        # Check by amount and proximity in time (within 10 minutes)
+        candidates = db.query(Transaction).filter(
+            Transaction.amount_paise == parsed.amount_paise
+        ).all()
+        for cand in candidates:
+            if cand.transacted_at_utc and parsed.transacted_at_utc:
+                diff_sec = abs((cand.transacted_at_utc - parsed.transacted_at_utc).total_seconds())
+                if diff_sec <= 600:
+                    cand_issuer = (cand.issuer or "").upper()
+                    parsed_issuer = (parsed.issuer or "").upper()
+                    issuer_match = (cand_issuer == parsed_issuer) or (cand_issuer in parsed_issuer) or (parsed_issuer in cand_issuer)
+                    cand_merchant = (cand.merchant_clean or cand.merchant_raw or "").upper()
+                    parsed_merchant = (parsed.merchant_clean or parsed.merchant_raw or "").upper()
+                    merchant_match = (not cand_merchant and not parsed_merchant) or (cand_merchant == parsed_merchant) or (bool(cand_merchant and parsed_merchant) and (cand_merchant in parsed_merchant or parsed_merchant in cand_merchant))
+                    card_match = (cand.card_last4 and cand.card_last4 == parsed.card_last4) or (not cand.card_last4 and not parsed.card_last4)
+                    
+                    if (issuer_match and (merchant_match or card_match)) or (card_match and merchant_match):
+                        logger.info(f"RawMessage #{raw.id} matches existing Transaction #{cand.id} ({diff_sec:.1f}s apart), skipping duplicate insertion")
+                        return cand
 
     if txn:
 

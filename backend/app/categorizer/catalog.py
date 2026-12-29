@@ -60,6 +60,9 @@ MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
         "credit card payment", "payment received", "towards your", "reversal",
         "interest", "online payment", "fund transfer", "paid you", "paid to"
     ],
+    "Repayments": [
+        "repayment", "settled", "paid you back", "repaid", "split settlement", "group settlement"
+    ],
     "Rewards & Cashback": [
         "cashback", "reward points", "jewel", "cash back"
     ]
@@ -72,6 +75,8 @@ COMPILED_CATALOG: Dict[str, re.Pattern] = {
 }
 
 CATEGORY_ALIASES: Dict[str, str] = {
+    "repayment": "Repayments",
+    "repayments": "Repayments",
     "dining": "Food & Dining",
     "food": "Food & Dining",
     "food & dining": "Food & Dining",
