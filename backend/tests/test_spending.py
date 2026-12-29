@@ -137,3 +137,12 @@ def test_trip_total_leaves_out_card_bills(db):
     db.add(tag)
     db.commit()
     assert get_tag_summary(db, tag)["total_spend_inr"] == 100.0
+
+@pytest.mark.parametrize("sender, body", [
+    ("HSBCIM", "Dear Customer, we have received a payment of INR 900 for credit card ending 1111 on 10-DEC-26."),
+    ("ICICIT", "Payment of Rs 900.00 has been received on your ICICI Bank Credit Card XX1111 through BBPS on 10-DEC-26."),
+    ("JTEDGE", "Your payment of Rs 900.00  for your Edge CSB Bank RuPay Credit Card was successful."),
+])
+def test_card_payment_receipts_are_not_income(db, sender, body):
+    t = ingest(db, body, sender=sender)
+    assert (t.transaction_type, t.category) == ("credit", "Card Bill Payment")

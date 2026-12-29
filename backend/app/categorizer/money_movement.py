@@ -24,7 +24,9 @@ NON_SPEND_CATEGORIES = [SELF_TRANSFER, CARD_BILL, INVESTMENT, CASH]
 _CASH = re.compile(r"CASH\s*WDL|ATM\s*WDL|\bcash\s+withdraw", re.I)
 _CARD_BILL_DEBIT = re.compile(r"\bCRED\s+credited\b|\bcredit\s+card\s+(?:bill\s+)?payment\b", re.I)
 _CARD_BILL_CREDIT = re.compile(
-    r"\bpayment\s+of\b.{0,40}\b(?:received|posted)\b|\bpayment\b.{0,60}\bcredited\s+to\s+your\s+card\b",
+    r"\bpayment\s+of\b.{0,40}\b(?:received|posted)\b|\bpayment\b.{0,60}\bcredited\s+to\s+your\s+card\b"
+    r"|\breceived\s+a\s+payment\s+of\b.{0,80}\bcredit\s+card\b"
+    r"|\bpayment\s+of\b.{0,120}\bcredit\s+card\s+was\s+successful\b",
     re.I | re.S,
 )
 _INVESTMENT = re.compile(r"ZERODHA|UPSTOX|\bGROWW\b|INDIAN\s+CLEARING|MUTUAL\s+FUND|\bSIP\b|\bNPS\b", re.I)

@@ -114,7 +114,10 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
                     lower.contains("paid") || lower.contains("withdrawn") || lower.contains("transferred") ||
                     lower.contains("txn") || lower.contains("card no") || lower.contains("wallet") ||
                     lower.contains("bal")
-            return hasAmount && hasAction
+            // Card payment receipts say only that a payment was received or went through
+            val isCardReceipt = lower.contains("payment") && lower.contains("credit card") &&
+                    (lower.contains("received") || lower.contains("successful"))
+            return hasAmount && (hasAction || isCardReceipt)
         }
     }
 }

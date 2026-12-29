@@ -205,3 +205,51 @@
   test_cases:
     - input: "HSBC Credit Card payment of INR 900.00 posted successfully on 12-DEC-2026 for card ending with 1111. Thank you."
       expected: {amount_paise: 90000, card_last4: "1111"}
+
+- id: icici_account_credit_from_mobile
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: credit
+  regex: >-
+    ICICI\s+Bank\s+Account\s+XX(\d{3,4})\s+is\s+credited\s+with\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{1,2}-[A-Za-z]{3}-\d{2})\s+by\s+Account\s+linked\s+to\s+mobile
+  groups: {card_last4: 1, amount: 2, txn_date: 3}
+  test_cases:
+    - input: "ICICI Bank Account XX111 is credited with Rs 40.00 on 05-Dec-26 by Account linked to mobile number XXXXX00000. IMPS Ref. no. 600000000031."
+      expected: {amount_paise: 4000, card_last4: "111"}
+
+- id: hsbc_card_payment_received
+  issuer: HSBC
+  card_type: credit
+  senders: ["HSBCIM", "HSBCIN"]
+  transaction_type: credit
+  regex: >-
+    received\s+a\s+payment\s+of\s+INR\s+([0-9,]+(?:\.[0-9]{1,2})?)\s+for\s+credit\s+card\s+ending\s+(\d{4})
+  groups: {amount: 1, card_last4: 2}
+  test_cases:
+    - input: "Dear Customer, we have received a payment of INR 900 for credit card ending 1111 on 10-DEC-26."
+      expected: {amount_paise: 90000, card_last4: "1111"}
+
+- id: icici_card_payment_received
+  issuer: ICICI
+  card_type: credit
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: credit
+  regex: >-
+    Payment\s+of\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+has\s+been\s+received\s+on\s+your\s+ICICI\s+Bank\s+Credit\s+Card\s+XX(\d{4})
+  groups: {amount: 1, card_last4: 2}
+  test_cases:
+    - input: "Payment of Rs 900.00 has been received on your ICICI Bank Credit Card XX1111 through Bharat Bill Payment System on 10-DEC-26."
+      expected: {amount_paise: 90000, card_last4: "1111"}
+
+- id: jupiter_edge_card_payment
+  issuer: Jupiter
+  card_type: credit
+  senders: ["JTEDGE", "JUPITR"]
+  transaction_type: credit
+  regex: >-
+    Your\s+payment\s+of\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+for\s+your\s+Edge\s+CSB\s+Bank\s+RuPay\s+Credit\s+Card\s+was\s+successful
+  groups: {amount: 1}
+  test_cases:
+    - input: "Your payment of Rs 900.00  for your Edge CSB Bank RuPay Credit Card was successful. Thanks for using the Jupiter app."
+      expected: {amount_paise: 90000}
