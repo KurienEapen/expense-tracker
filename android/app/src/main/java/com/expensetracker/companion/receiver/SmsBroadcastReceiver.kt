@@ -117,7 +117,9 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
             // Card payment receipts say only that a payment was received or went through
             val isCardReceipt = lower.contains("payment") && lower.contains("credit card") &&
                     (lower.contains("received") || lower.contains("successful"))
-            return hasAmount && (hasAction || isCardReceipt)
+            // SBI's UPI debit texts give a bare number: "debited by 750.00", with no currency
+            val isBareAmount = Regex("""\b(debited|credited) by \d""").containsMatchIn(lower)
+            return isBareAmount || (hasAmount && (hasAction || isCardReceipt))
         }
     }
 }

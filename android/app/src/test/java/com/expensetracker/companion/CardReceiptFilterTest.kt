@@ -12,4 +12,9 @@ class CardReceiptFilterTest {
         assertTrue(SmsBroadcastReceiver.isFinancialSms("Your payment of Rs 900.00 for your Sample Credit Card was successful."))
         assertFalse(SmsBroadcastReceiver.isFinancialSms("Get a Sample Credit Card with Rs 900 joining gift."))
     }
+
+    @Test
+    fun upiDebitWithoutACurrencySignIsCaptured() {
+        assertTrue(SmsBroadcastReceiver.isFinancialSms("Dear UPI user A/C X1111 debited by 40.00 on date 05Dec26 trf to SAMPLE TRUST Refno 600000000041"))
+    }
 }

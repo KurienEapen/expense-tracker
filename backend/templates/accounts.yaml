@@ -253,3 +253,15 @@
   test_cases:
     - input: "Your payment of Rs 900.00  for your Edge CSB Bank RuPay Credit Card was successful. Thanks for using the Jupiter app."
       expected: {amount_paise: 90000}
+
+- id: sbi_upi_debit
+  issuer: SBI
+  card_type: account
+  senders: ["SBIUPI", "SBIPSG"]
+  transaction_type: debit
+  regex: >-
+    A/C\s*X(\d{3,4})\s+debited\s+by\s+([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+date\s+(\d{1,2}[A-Za-z]{3}\d{2})\s+trf\s+to\s+(.+?)\s+Ref\s*no
+  groups: {card_last4: 1, amount: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "Dear UPI user A/C X1111 debited by 40.00 on date 05Dec26 trf to SAMPLE TRUST Refno 600000000041 If not u? call-18000000"
+      expected: {amount_paise: 4000, card_last4: "1111", merchant: "Sample Trust"}

@@ -146,3 +146,7 @@ def test_trip_total_leaves_out_card_bills(db):
 def test_card_payment_receipts_are_not_income(db, sender, body):
     t = ingest(db, body, sender=sender)
     assert (t.transaction_type, t.category) == ("credit", "Card Bill Payment")
+
+def test_upi_debit_without_a_currency_sign_is_spending(db):
+    t = ingest(db, "Dear UPI user A/C X1111 debited by 40.00 on date 05Dec26 trf to SAMPLE TRUST Refno 600000000041 If not u? call-18000000", sender="AD-SBIUPI-S")
+    assert (t.amount_paise, t.transaction_type, t.merchant_clean, t.card_last4) == (4000, "debit", "Sample Trust", "1111")
