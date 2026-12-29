@@ -85,16 +85,17 @@ class CategoryActionReceiver : BroadcastReceiver() {
                         val category = intent.getStringExtra(EXTRA_CATEGORY) ?: return@launch
                         val jsonPayload = JsonObject().apply {
                             addProperty("category", category)
+                            addProperty("remember", false)
                         }
                         val reqBody = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                         val request = Request.Builder()
-                            .url("$serverUrl/api/v1/categories/$txnId/categorize")
+                            .url("$serverUrl/api/v1/categories/$txnId/assign")
                             .post(reqBody)
                             .build()
                         httpClient.newCall(request).execute().use { response ->
                             if (response.isSuccessful) {
                                 saved = true
-                                Log.i(TAG, "Successfully categorized txn #$txnId as '$category'. Merchant memory learned.")
+                                Log.i(TAG, "Successfully categorized txn #$txnId as '$category'.")
                             } else {
                                 Log.w(TAG, "Failed to submit category: HTTP ${response.code}")
                             }

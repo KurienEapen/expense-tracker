@@ -38,10 +38,10 @@ class RawMessagesAdapter(
             holder.binding.tvRawStatusBadge.setTextColor(ContextCompat.getColor(context, R.color.status_healthy))
             holder.binding.btnConvertToTxn.text = "Re-classify"
         } else {
-            holder.binding.tvRawStatusBadge.text = "Ignored / Unparsed"
+            holder.binding.tvRawStatusBadge.text = "Skipped"
             holder.binding.tvRawStatusBadge.setBackgroundResource(R.drawable.badge_pill_warning)
             holder.binding.tvRawStatusBadge.setTextColor(ContextCompat.getColor(context, R.color.status_warning))
-            holder.binding.btnConvertToTxn.text = "Convert to Transaction"
+            holder.binding.btnConvertToTxn.text = "Make an entry"
         }
 
         holder.binding.btnConvertToTxn.setOnClickListener {

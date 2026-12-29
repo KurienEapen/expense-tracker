@@ -22,7 +22,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Raw SMS Inspector"
+            android:text="Missed messages"
             android:textColor="@color/text_primary"
             android:textSize="20sp"
             android:textStyle="bold" />
@@ -31,7 +31,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Classify any ignored SMS into a transaction and train the system for future messages."
+            android:text="Turn a skipped bank message into an entry. Similar ones are read automatically afterwards."
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
@@ -49,14 +49,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="Ignored / Unparsed Only" />
+                android:text="Skipped only" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipAllMessages"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="All Captured SMS" />
+                android:text="All messages" />
 
         </com.google.android.material.chip.ChipGroup>
 
@@ -97,18 +97,13 @@
             android:padding="32dp"
             android:visibility="gone">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="✨"
-                android:textSize="48sp" />
 
             <TextView
                 android:id="@+id/tvEmptyTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="No unparsed messages"
+                android:text="Nothing was skipped"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -119,7 +114,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:gravity="center"
-                android:text="Every SMS captured by the phone has either been parsed into a transaction or matched by an existing rule."
+                android:text="Every captured message became an entry or matched an ignore rule."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 

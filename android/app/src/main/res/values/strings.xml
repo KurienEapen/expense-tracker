@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Passbook</string>
-    <string name="notification_service_label">Expense Tracker Notification Capture</string>
+    <string name="review_title">To sort</string>
+    <string name="notification_service_label">Passbook payment alerts</string>
     <string name="outbox_pending_count">%1$d messages queued</string>
     <string name="server_url_label">Backend Base URL</string>
     <string name="device_id_label">Device Identifier</string>

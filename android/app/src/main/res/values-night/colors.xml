@@ -1,27 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark Material 3 Theme Roles -->
-    <color name="primary">#A8C7FA</color>
-    <color name="primary_variant">#0842A0</color>
-    <color name="primary_container">#004785</color>
-    <color name="on_primary_container">#D1E4FF</color>
-    
-    <color name="surface">#111318</color>
-    <color name="surface_variant">#1E2024</color>
-    <color name="surface_container">#1A1C20</color>
-    <color name="surface_container_highest">#2B2D33</color>
-    <color name="background">#0B0D11</color>
-    
-    <color name="text_primary">#E2E2E6</color>
-    <color name="text_secondary">#C4C7D0</color>
-    <color name="outline">#8E9099</color>
-    <color name="outline_variant">#44474E</color>
-
-    <!-- Semantic Financial Health Status Colors for Dark Mode -->
-    <color name="status_healthy">#4ED87A</color>
-    <color name="status_healthy_bg">#0E381B</color>
-    <color name="status_warning">#F59E0B</color>
-    <color name="status_warning_bg">#3D2702</color>
-    <color name="status_error">#FF897D</color>
-    <color name="status_error_bg">#3E0F0A</color>
+    <color name="primary">#6CC3A0</color>
+    <color name="primary_variant">#3E8F70</color>
+    <color name="primary_container">#1F2E28</color>
+    <color name="on_primary">#0D1F18</color>
+    <color name="on_primary_container">#BFE6D6</color>
+    <color name="surface">#1C1D1B</color>
+    <color name="surface_variant">#262725</color>
+    <color name="surface_container">#1C1D1B</color>
+    <color name="surface_container_highest">#2C2D2A</color>
+    <color name="background">#141513</color>
+    <color name="text_primary">#ECECEA</color>
+    <color name="text_secondary">#B4B6AE</color>
+    <color name="outline">#93958D</color>
+    <color name="outline_variant">#42443F</color>
+    <color name="status_healthy">#6CC3A0</color>
+    <color name="status_healthy_bg">#1F2E28</color>
+    <color name="status_warning">#D9A84A</color>
+    <color name="status_warning_bg">#332912</color>
+    <color name="status_error">#EF8A7F</color>
+    <color name="status_error_bg">#3A1D1A</color>
 </resources>

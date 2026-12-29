@@ -12,7 +12,9 @@ data class UnreviewedTransaction(
     @SerializedName("card_last4") val cardLast4: String?,
     @SerializedName("transacted_at_utc") val transactedAtUtc: String?,
     @SerializedName("raw_body") val rawBody: String?,
-    @SerializedName("raw_sender") val rawSender: String?
+    @SerializedName("raw_sender") val rawSender: String?,
+    @SerializedName("transaction_type") val transactionType: String? = null,
+    @SerializedName("suggested_category") val suggestedCategory: String? = null
 ) {
     val displayMerchant: String
         get() = merchantClean?.ifBlank { null } ?: merchantRaw?.ifBlank { null } ?: "Unknown Merchant"

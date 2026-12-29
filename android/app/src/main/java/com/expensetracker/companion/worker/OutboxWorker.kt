@@ -1,5 +1,8 @@
 package com.expensetracker.companion.worker
 
+import androidx.core.content.ContextCompat
+import com.expensetracker.companion.R
+import com.expensetracker.companion.reminder.ReviewRules
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -192,7 +195,7 @@ class OutboxWorker(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Expense Actions & Split Alerts",
+                    "Payment prompts",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Prompts for quick 1-tap bill split, category review, or non-expense dismissal"
@@ -201,14 +204,13 @@ class OutboxWorker(
             }
 
             // Pending intent to open app when tapping notification body
-            val openAppIntent = Intent(context, com.expensetracker.companion.ui.MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("open_txn_id", txnId)
-            }
+            // Tapping the notification opens the sorting screen
             val openPendingIntent = PendingIntent.getActivity(
                 context,
                 txnId * 10,
-                openAppIntent,
+                Intent(context, com.expensetracker.companion.ui.ReviewActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
@@ -237,18 +239,16 @@ class OutboxWorker(
                 return NotificationCompat.Action.Builder(0, label, pendingIntent).build()
             }
 
-            val formattedAmount = String.format(Locale.getDefault(), "₹%.2f", amountInr)
-            val title = "$formattedAmount at $merchant"
-
+            val title = "${ReviewRules.rupees(amountInr)} · $merchant"
             val subText = when {
-                isSplitCandidate && needsReview -> "Split candidate • Needs review"
-                isSplitCandidate -> "Split candidate? Tap ½ Split or dismiss:"
-                needsReview -> "Uncategorized expense. Tap category or dismiss:"
-                else -> "${category ?: "Expense"} • Tap to split or dismiss:"
+                needsReview -> "Which category?"
+                isSplitCandidate -> "Shared with others? Split it."
+                else -> category ?: "Expense"
             }
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_stat_rupee)
+                .setColor(ContextCompat.getColor(context, R.color.primary))
                 .setContentTitle(title)
                 .setContentText(subText)
                 .setContentIntent(openPendingIntent)
@@ -259,29 +259,16 @@ class OutboxWorker(
                 builder.setSubText(locationName)
             }
 
-            // Action 1: Half Split (always useful for amounts >= 500 or split candidates)
-            builder.addAction(
-                buildAction("½ Split", CategoryActionReceiver.ACTION_SPLIT_HALF, null, 1)
-            )
-
-            // Action 2: Not an Expense (dismiss & ignore future bank noise)
-            builder.addAction(
-                buildAction("❌ Not Expense", CategoryActionReceiver.ACTION_DISMISS_NOT_EXPENSE, null, 2)
-            )
-
-            // Action 3: Quick Category if needsReview, or Open/Review
+            // Android shows at most three buttons
             if (needsReview) {
-                builder.addAction(
-                    buildAction("🍔 Dining", CategoryActionReceiver.ACTION_CATEGORIZE, "Food & Dining", 3)
-                )
-            } else {
-                builder.addAction(
-                    NotificationCompat.Action.Builder(
-                        0,
-                        "🏷️ Review",
-                        openPendingIntent
-                    ).build()
-                )
+                builder.addAction(buildAction("Food", CategoryActionReceiver.ACTION_CATEGORIZE, "Food & Dining", 3))
+                builder.addAction(NotificationCompat.Action.Builder(0, "Other…", openPendingIntent).build())
+            }
+            if (isSplitCandidate) {
+                builder.addAction(buildAction("Split in half", CategoryActionReceiver.ACTION_SPLIT_HALF, null, 1))
+            }
+            if (!(needsReview && isSplitCandidate)) {
+                builder.addAction(buildAction("Not an expense", CategoryActionReceiver.ACTION_DISMISS_NOT_EXPENSE, null, 2))
             }
 
             notifManager.notify(txnId, builder.build())
@@ -298,7 +285,7 @@ class OutboxWorker(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Expense Reviews & Repayments",
+                    "Payment prompts",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Alerts for reviewing expenses, splits, and incoming repayments"
@@ -334,19 +321,19 @@ class OutboxWorker(
                 return NotificationCompat.Action.Builder(0, label, pendingIntent).build()
             }
 
-            val formattedAmount = String.format(Locale.getDefault(), "₹%.2f", amountInr)
-            val title = "💰 $formattedAmount from $counterparty"
-            val text = "Received via UPI. Mark as a repayment for shared expenses?"
+            val title = "${ReviewRules.rupees(amountInr)} from $counterparty"
+            val text = "Is this someone paying you back?"
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_stat_rupee)
+                .setColor(ContextCompat.getColor(context, R.color.primary))
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(openPendingIntent)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .addAction(buildAction("✅ Mark Repayment", CategoryActionReceiver.ACTION_MARK_REPAYMENT, 10))
-                .addAction(buildAction("Personal Transfer", CategoryActionReceiver.ACTION_DISMISS_REPAYMENT, 11))
+                .addAction(buildAction("Yes, repayment", CategoryActionReceiver.ACTION_MARK_REPAYMENT, 10))
+                .addAction(buildAction("No", CategoryActionReceiver.ACTION_DISMISS_REPAYMENT, 11))
 
             notifManager.notify(txnId, builder.build())
         }

@@ -62,7 +62,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            showSnackbar("Notification permission active! 1-tap split & review prompts enabled.")
+            showSnackbar("Notification permission active! Payment prompts are on.")
         }
     }
 
@@ -116,7 +116,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleNotificationIntent(intent: Intent) {
         val openTxnId = intent.getIntExtra("open_txn_id", -1)
         if (openTxnId > 0) {
-            openReviewBottomSheet()
+            openReview()
         }
     }
 
@@ -204,10 +204,10 @@ class MainActivity : AppCompatActivity() {
 
         // In-App Ambiguity Review card actions
         binding.cardUnreviewedReview.setOnClickListener {
-            openReviewBottomSheet()
+            openReview()
         }
         binding.btnOpenReview.setOnClickListener {
-            openReviewBottomSheet()
+            openReview()
         }
 
         // Raw SMS Inspector actions
@@ -263,7 +263,7 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val count = SmsBackfillHelper(this@MainActivity).backfillRecentBankSms(90)
                 binding.btnBackfillAction.isEnabled = true
-                binding.btnBackfillAction.text = "Backfill"
+                binding.btnBackfillAction.text = "Read"
                 if (count > 0) {
                     showSnackbar("$count bank messages from ${prefs.collectionStartDate} queued for server sync.")
                 } else {
@@ -302,6 +302,8 @@ class MainActivity : AppCompatActivity() {
             db.outboxDao().getPendingCountFlow().collect { count ->
                 // Hero large number counter
                 binding.tvOutboxLargeCount.text = count.toString()
+                binding.tvOutboxLabel.text =
+                    if (count == 1) "message not yet sent to the server" else "messages not yet sent to the server"
             }
         }
     }
@@ -349,12 +351,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openReviewBottomSheet() {
-        val sheet = UnreviewedBottomSheetFragment.newInstance()
-        sheet.onDismissCallback = {
-            fetchUnreviewedCount()
-        }
-        sheet.show(supportFragmentManager, UnreviewedBottomSheetFragment.TAG)
+    private fun openReview() {
+        startActivity(Intent(this, ReviewActivity::class.java))
     }
 
     private fun openRawInspectorBottomSheet() {
@@ -370,7 +368,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val request = Request.Builder()
-                    .url("$serverUrl/api/v1/categories/unreviewed?limit=100")
+                    .url("$serverUrl/api/v1/categories/unreviewed?limit=500")
                     .get()
                     .build()
 
@@ -379,32 +377,43 @@ class MainActivity : AppCompatActivity() {
                     if (response.isSuccessful && body != null) {
                         val type = object : TypeToken<List<UnreviewedTransaction>>() {}.type
                         val list: List<UnreviewedTransaction> = Gson().fromJson(body, type)
-                        val count = list.size
+                        // Money received is not asked about, same as the sorting screen
+                        val count = list.count { it.transactionType != "credit" }
 
                         withContext(Dispatchers.Main) {
                             binding.tvUnreviewedLargeCount.text = count.toString()
                             if (count > 0) {
-                                binding.tvUnreviewedBadge.text = "$count Pending"
+                                binding.tvUnreviewedBadge.text = "$count to sort"
                                 binding.tvUnreviewedBadge.setTextColor(
                                     ContextCompat.getColor(this@MainActivity, R.color.status_warning)
                                 )
                                 binding.tvUnreviewedBadge.setBackgroundResource(R.drawable.badge_pill_warning)
-                                binding.tvUnreviewedSubtitle.text = "$count ambiguous expense${if (count > 1) "s" else ""} need quick 1-tap review"
-                                binding.btnOpenReview.text = "Review Now ($count)"
+                                binding.tvUnreviewedSubtitle.text = "$count ${if (count > 1) "entries need" else "entry needs"} a category"
+                                binding.btnOpenReview.text = "Sort now"
                             } else {
-                                binding.tvUnreviewedBadge.text = "All Caught Up"
+                                binding.tvUnreviewedBadge.text = "All sorted"
                                 binding.tvUnreviewedBadge.setTextColor(
                                     ContextCompat.getColor(this@MainActivity, R.color.status_healthy)
                                 )
                                 binding.tvUnreviewedBadge.setBackgroundResource(R.drawable.badge_pill_healthy)
-                                binding.tvUnreviewedSubtitle.text = "All transactions automatically categorized"
-                                binding.btnOpenReview.text = "View Review Tray"
+                                binding.tvUnreviewedSubtitle.text = "Everything has a category"
+                                binding.btnOpenReview.text = "Open"
                             }
                         }
                     }
                 }
             } catch (e: Exception) {
-                // Silently skip if network unreachable
+                // Never claim "all sorted" without having asked
+                withContext(Dispatchers.Main) {
+                    binding.tvUnreviewedLargeCount.text = "–"
+                    binding.tvUnreviewedBadge.text = "Not checked"
+                    binding.tvUnreviewedBadge.setTextColor(
+                        ContextCompat.getColor(this@MainActivity, R.color.text_secondary)
+                    )
+                    binding.tvUnreviewedBadge.setBackgroundResource(R.drawable.badge_pill_neutral)
+                    binding.tvUnreviewedSubtitle.text = "The server can't be reached"
+                    binding.btnOpenReview.text = "Open"
+                }
             }
         }
     }
