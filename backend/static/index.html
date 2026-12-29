@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20261229_trends2">
-  <script src="/config.js?v=20261229_trends2"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261229_edit">
+  <script src="/config.js?v=20261229_edit"></script>
   <title>Passbook</title>
 </head>
 <body>
@@ -659,6 +659,29 @@
   </div>
 
   <!-- Developer Notes / Feedback Modal (Debug Mode) -->
+  <div id="editDialog" class="modal-backdrop" style="display:none;" onclick="if (event.target === this) closeEditDialog()">
+    <form class="modal-dialog-card edit-card" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="editTitle" onsubmit="saveEdit(event)">
+      <div>
+        <h2 id="editTitle" class="panel-title"></h2>
+        <p id="editSub" class="muted"></p>
+      </div>
+      <label for="editType">Type</label>
+      <select id="editType" class="input-control" onchange="showEditCategory()"></select>
+      <div id="editCategoryField">
+        <label for="editCategory">Category</label>
+        <select id="editCategory" class="input-control"></select>
+      </div>
+      <div id="editMerchantOptions">
+        <label class="edit-check" id="editOthersRow"><input type="checkbox" id="editOthers"> <span id="editOthersText"></span></label>
+        <label class="edit-check"><input type="checkbox" id="editRemember"> <span id="editRememberText"></span></label>
+      </div>
+      <div class="edit-actions">
+        <button type="button" class="btn btn-secondary" onclick="closeEditDialog()">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="editSave">Save</button>
+      </div>
+    </form>
+  </div>
+
   <div id="debugNotesModal" class="modal-backdrop" style="display:none;" onclick="closeDevNotesModal(event)">
     <div class="modal-dialog-card" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="debugNotesModalTitle" onclick="event.stopPropagation()" style="max-width:500px;">
       <div class="modal-header">
@@ -698,6 +721,6 @@
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261229_trends2"></script>
+  <script src="/app.js?v=20261229_edit"></script>
 </body>
 </html>

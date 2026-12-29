@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Dict, Optional
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.merchant_rule import MerchantRule
@@ -123,3 +124,43 @@ def categorize_all_transactions(db: Session) -> Dict[str, int]:
         "auto_categorized": auto_count,
         "needs_review": review_count,
     }
+
+
+def same_merchant_entries(db: Session, txn: Transaction) -> list:
+    """Other entries in the same direction from exactly this merchant; none if it has no name."""
+    name = (txn.merchant_clean or "").strip().lower()
+    if name in ("", "transaction"):
+        return []
+    return db.query(Transaction).filter(
+        func.lower(func.trim(Transaction.merchant_clean)) == name,
+        Transaction.transaction_type == txn.transaction_type,
+        Transaction.status != "ignored",
+        Transaction.id != txn.id,
+        Transaction.category.notin_(["Repayments", "Repayment"]),
+    ).all()
+
+
+def assign_category(db: Session, txn: Transaction, category: str,
+                    apply_to_others: bool, remember: bool) -> list:
+    """
+    Sets the category picked by hand. Unlike learn_and_categorize, nothing else changes
+    unless asked for. Returns every entry that changed.
+    """
+    category = normalize_category_name(category)
+    others = same_merchant_entries(db, txn)
+    changed = [txn] + (others if apply_to_others else [])
+    for entry in changed:
+        entry.category = category
+        entry.needs_review = category == "Uncategorized"
+        entry.review_source = "user"
+        entry.reviewed_at_utc = datetime.utcnow()
+
+    name = (txn.merchant_clean or "").strip().lower()
+    if remember and name not in ("", "transaction") and category != "Uncategorized":
+        rule = db.query(MerchantRule).filter(MerchantRule.pattern == name).first()
+        if rule:
+            rule.category = category
+        else:
+            db.add(MerchantRule(pattern=name, category=category, is_user_defined=True, confidence=1.0))
+    db.commit()
+    return changed

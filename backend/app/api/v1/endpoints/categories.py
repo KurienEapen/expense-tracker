@@ -10,6 +10,8 @@ from app.api.v1.endpoints.transactions import TransactionResponse
 from app.categorizer.catalog import MERCHANT_CATEGORY_CATALOG, all_categories
 from app.categorizer.service import (
     learn_and_categorize,
+    assign_category,
+    same_merchant_entries,
     categorize_all_transactions,
 )
 
@@ -160,6 +162,35 @@ def submit_category(
         learned_rule_pattern=txn.merchant_clean.lower() if txn.merchant_clean else None,
         message=f"Categorized as '{payload.category}'. Merchant memory updated."
     )
+
+class AssignRequest(BaseModel):
+    category: str
+    apply_to_others: bool = False
+    remember: bool = False
+
+
+def _find(db: Session, txn_id: int) -> Transaction:
+    txn = db.query(Transaction).filter(Transaction.id == txn_id).first()
+    if not txn:
+        raise HTTPException(status_code=404, detail=f"Transaction with id {txn_id} not found")
+    return txn
+
+
+@router.get("/{txn_id}/same-merchant")
+def count_same_merchant(txn_id: int, db: Session = Depends(get_db)):
+    """How many other entries a change could also apply to."""
+    return {"count": len(same_merchant_entries(db, _find(db, txn_id)))}
+
+
+@router.post("/{txn_id}/assign", response_model=List[TransactionResponse])
+def assign(txn_id: int, payload: AssignRequest, db: Session = Depends(get_db)):
+    """Changes the category or type of an entry from the transactions list."""
+    if not payload.category.strip():
+        raise HTTPException(status_code=422, detail="Category is required")
+    changed = assign_category(db, _find(db, txn_id), payload.category,
+                              payload.apply_to_others, payload.remember)
+    return [TransactionResponse.from_orm_model(t) for t in changed]
+
 
 @router.post("/batch-run", response_model=BatchCategorizeResponse)
 def batch_categorize_all(db: Session = Depends(get_db)):

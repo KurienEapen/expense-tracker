@@ -675,7 +675,7 @@ function renderTransactionRow(t, showAction) {
         ${tagsHtml}
         ${debugButtonsHtml}
       </td>
-      <td>${escapeHtml(categoryStr)}</td>
+      <td>${categoryControl(t)}</td>
       <td>${escapeHtml(issuerStr)}</td>
       <td class="nowrap">${dateFormatted}</td>
       <td class="amount-text num${isCredit ? ' credit' : ''}">${isCredit ? '+' : ''}${totalAmountFormatted}</td>
@@ -790,7 +790,7 @@ function renderMobileTransactionCard(t) {
       </div>
       <div class="mobile-txn-bottom">
         <div class="mobile-txn-tags">
-          <span>${escapeHtml(categoryStr)} · ${escapeHtml(issuerStr)}</span>
+          <span class="mob-meta">${categoryControl(t)} · ${escapeHtml(issuerStr)}</span>
           ${mobScissorBtn}
           ${mobTagsHtml}
         </div>
@@ -981,6 +981,7 @@ async function loadCategoryCatalog() {
     const list = await catRes.json();
     const customList = customRes.ok ? await customRes.json() : [];
     customCategoriesCache = customList;
+    categoryList = list;
     const customMap = new Map(customList.map(c => [c.name.toLowerCase(), c]));
 
     const filterSelect = document.getElementById('categoryFilter');
@@ -2580,11 +2581,117 @@ function showToast(message, type = 'info', action = null) {
 
 
 // Pop-ups: focus moves in, Tab stays in, Escape closes, focus goes back
+// Change a transaction's type or category from any list
+let categoryList = [];
+let editing = null;
+const MOVEMENT_TYPES = { 'Self Transfer': 'Own transfer', 'Card Bill Payment': 'Card bill payment', 'Investment': 'Investment', 'Cash Withdrawal': 'Cash withdrawal' };
+
+function categoryControl(t) {
+  const category = t.category || 'Uncategorized';
+  // Repayments are tied to what is owed, and have their own flow
+  if (/^repayments?$/i.test(category)) return escapeHtml(category);
+  return `<button type="button" class="category-edit${category === 'Uncategorized' ? ' unset' : ''}" data-edit="${t.id}" onclick="openEditDialog(${t.id})" aria-label="Category ${escapeHtml(category)}. Change">${escapeHtml(category)} <span aria-hidden="true">▾</span></button>`;
+}
+
+async function openEditDialog(txnId) {
+  const t = allTxnsCache.concat(recentTxnsCache).find(x => x.id === txnId);
+  if (!t) return;
+  if (!categoryList.length) await loadCategoryCatalog();
+  const credit = t.transaction_type === 'credit';
+  const current = t.category || 'Uncategorized';
+  const merchant = t.merchant_clean && t.merchant_clean.toLowerCase() !== 'transaction' ? t.merchant_clean : '';
+  editing = { id: t.id, trigger: document.activeElement };
+
+  document.getElementById('editTitle').textContent = merchant || t.merchant_raw || 'Transaction';
+  document.getElementById('editSub').textContent = `${new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr)} ${credit ? 'received' : 'paid'} · ${t.issuer || 'Bank'}`;
+
+  const types = credit
+    ? [['', 'Income'], ['Self Transfer', 'Own transfer'], ['Card Bill Payment', 'Card bill payment']]
+    : [['', 'Spending'], ...Object.entries(MOVEMENT_TYPES)];
+  const option = (value, label) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+  const type = document.getElementById('editType');
+  type.innerHTML = types.map(([v, l]) => option(v, l)).join('');
+  type.value = types.some(([v]) => v === current) ? current : '';
+
+  const names = [...new Set(['Uncategorized', ...categoryList, current])].filter(c => !MOVEMENT_TYPES[c]);
+  const category = document.getElementById('editCategory');
+  category.innerHTML = names.map(c => option(c, c)).join('');
+  category.value = MOVEMENT_TYPES[current] ? 'Uncategorized' : current;
+  showEditCategory();
+
+  document.getElementById('editOthers').checked = false;
+  document.getElementById('editRemember').checked = false;
+  document.getElementById('editOthersRow').hidden = true;
+  document.getElementById('editMerchantOptions').hidden = !merchant;
+  document.getElementById('editRememberText').textContent = `Remember this for future entries from ${merchant}`;
+  document.getElementById('editDialog').style.display = 'flex';
+
+  if (!merchant) return;
+  const res = await fetch(`/api/v1/categories/${t.id}/same-merchant`);
+  const count = res.ok ? (await res.json()).count : 0;
+  if (!count || editing?.id !== t.id) return;
+  document.getElementById('editOthersText').textContent = `Also change ${count} other ${count === 1 ? 'entry' : 'entries'} from ${merchant}`;
+  document.getElementById('editOthersRow').hidden = false;
+}
+
+function showEditCategory() {
+  document.getElementById('editCategoryField').hidden = document.getElementById('editType').value !== '';
+}
+
+function closeEditDialog() {
+  document.getElementById('editDialog').style.display = 'none';
+  editing = null;
+}
+
+async function saveEdit(event) {
+  event.preventDefault();
+  if (!editing) return;
+  const { id } = editing;
+  const save = document.getElementById('editSave');
+  save.disabled = true;
+  try {
+    const res = await fetch(`/api/v1/categories/${id}/assign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: document.getElementById('editType').value || document.getElementById('editCategory').value,
+        apply_to_others: document.getElementById('editOthers').checked,
+        remember: document.getElementById('editRemember').checked
+      })
+    });
+    if (!res.ok) throw new Error(res.status);
+    const changed = new Map((await res.json()).map(t => [t.id, t]));
+    closeEditDialog();
+    // Redraw from what is already loaded, so the list keeps its length and position
+    allTxnsCache = allTxnsCache.map(t => changed.get(t.id) || t);
+    document.getElementById('fullTransactionsTable').innerHTML = allTxnsCache.map(t => renderTransactionRow(t, true)).join('');
+    document.getElementById('fullTransactionsMobile').innerHTML = allTxnsCache.map(t => renderMobileTransactionCard(t)).join('');
+    const [from, to] = txDateRange();
+    const filters = new URLSearchParams(Object.entries({
+      from, to, search: document.getElementById('searchInput').value, category: document.getElementById('categoryFilter').value,
+      issuer: document.getElementById('issuerFilter').value, tag: document.getElementById('tagFilter').value
+    }).filter(([, v]) => v));
+    loadTotals(filters, txRequest);
+    loadSummaryStats();
+    loadRecentTransactions();
+    loadUnreviewedQueue();
+    showToast(changed.size > 1 ? `Updated ${changed.size} entries` : 'Updated', 'success');
+    // The dialog returns focus to a button that has just been redrawn
+    setTimeout(() => [...document.querySelectorAll(`[data-edit="${id}"]`)].find(el => el.offsetParent)?.focus({ preventScroll: true }), 0);
+  } catch (err) {
+    console.error('Failed to change category:', err);
+    showToast('Could not save that change', 'danger');
+  } finally {
+    save.disabled = false;
+  }
+}
+
 const DIALOG_CLOSERS = {
   confirmDialog: () => closeConfirmDialog(),
   repaymentDialog: () => closeRepaymentDialog(),
   debugRawModal: () => closeRawMessageDebug(),
-  debugNotesModal: () => closeDevNotesModal()
+  debugNotesModal: () => closeDevNotesModal(),
+  editDialog: () => closeEditDialog()
 };
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([type=hidden]), select, textarea';
 const dialogOpeners = new Map();

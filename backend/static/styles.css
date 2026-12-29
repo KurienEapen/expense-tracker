@@ -349,6 +349,19 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 .trend-track { height: 6px; margin-top: 4px; }
 .trend-track span { display: block; height: 100%; border-radius: 0 3px 3px 0; }
 
+/* Editing a transaction */
+.category-edit { background: none; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 2px 6px; margin-left: -6px; cursor: pointer; text-align: left; min-height: 28px; }
+.category-edit:hover { border-color: var(--border-strong); background: var(--bg-surface-hover); }
+.category-edit.unset { color: var(--accent-warning); }
+.mob-meta { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.edit-card { display: flex; flex-direction: column; gap: 10px; max-width: 420px; width: 100%; padding: 20px; max-height: 90vh; overflow-y: auto; }
+.edit-card [hidden] { display: none; }
+.edit-card label { font-size: 13px; font-weight: 500; }
+.edit-card select { width: 100%; margin-top: 4px; }
+.edit-check { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.edit-check input { width: 18px; height: 18px; flex-shrink: 0; }
+.edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
 /* Phone navigation */
 .mobile-nav, .mobile-links { display: none; }
 
@@ -523,4 +536,7 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 }
 @media (max-width: 768px), (pointer: coarse) {
   .trend-check, .trend-table summary { min-height: 44px; }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .category-edit, .edit-check { min-height: 44px; }
 }
