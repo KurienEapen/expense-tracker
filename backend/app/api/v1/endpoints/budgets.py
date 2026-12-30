@@ -7,14 +7,15 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.category_budget import CategoryBudget
 from app.models.transaction import Transaction
+from app.schemas.amounts import rupees
 from app.services.spend import IST, apply_period, is_spend, spend_paise
 
 router = APIRouter()
 
 class CategoryBudgetRequest(BaseModel):
     category: str
-    monthly_budget_inr: Optional[float] = None
-    budget_limit_inr: Optional[float] = None
+    monthly_budget_inr: Optional[rupees("The budget")] = None
+    budget_limit_inr: Optional[rupees("The budget")] = None
 
     @property
     def limit_inr(self) -> float:
@@ -96,8 +97,8 @@ def set_category_budget(
     limit_val = payload.limit_inr
     if limit_val <= 0:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Budget limit must be greater than 0"
+            status_code=422,
+            detail="The budget must be more than zero"
         )
 
     limit_paise = int(round(limit_val * 100))

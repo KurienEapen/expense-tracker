@@ -11,6 +11,7 @@ from app.models.tag import Tag, TagExclusion, transaction_tags
 from app.models.people import Person, PersonAlias, BalanceEntry, MergeLog
 from app.models.pot import PotAccount, PotChange
 from app.models.passthrough import PassItem, PassReturn
+from app.models.statement import StatementImport
 
 __all__ = [
     "Base",
@@ -22,6 +23,7 @@ __all__ = [
     "Person",
     "PassItem",
     "PassReturn",
+    "StatementImport",
     "PotAccount",
     "PotChange",
     "PersonAlias",

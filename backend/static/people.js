@@ -14,6 +14,9 @@ async function api(path, body, method) {
     method: method || 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body)
+  }).catch(() => {
+    refreshIfChanged(); // puts the bar up now, not at the next check
+    throw new Error("Can't reach Passbook. Please try again.");
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not save');
@@ -38,10 +41,9 @@ async function loadPeople() {
   loadWaiting();
   const box = document.getElementById('peopleList');
   try {
-    peopleData = await api('/people');
+    peopleData = await getJson('/people', loadPeople);
   } catch (e) {
-    box.innerHTML = '<div class="empty">Could not load balances.</div>';
-    return;
+    return; // the bar says so, and older balances stay
   }
   document.getElementById('peopleTotals').innerHTML =
     `<span>Owed to you <strong>${money(peopleData.owed_to_me_inr)}</strong></span><span>You owe <strong>${money(peopleData.i_owe_inr)}</strong></span>`;
@@ -73,7 +75,7 @@ async function loadPeople() {
 
   box.innerHTML =
     (unnamed ? `<h3 class="panel-subtitle">No name yet</h3>${unnamed}` : '') +
-    (people || (unnamed ? '' : '<div class="empty">Nobody owes anything. Split a payment from Transactions, or add a bill a friend paid.</div>'));
+    (people || (unnamed ? '' : '<div class="empty" data-loader="loadPeople">Nobody owes anything. Split a payment from Transactions, or add a bill a friend paid.</div>'));
 }
 
 function openPeopleDialog(title, html) {
@@ -317,7 +319,12 @@ function settleRest(personId) {
 
 // ----- accounts that collect a shared payment -----
 async function loadPots() {
-  const data = await api('/pot-accounts');
+  let data;
+  try {
+    data = await getJson('/pot-accounts', loadPots);
+  } catch (e) {
+    return;
+  }
   const taken = new Set(data.pots.map(p => p.issuer + p.card_last4));
   document.getElementById('potAccount').innerHTML = '<option value="">Choose an account</option>' + data.accounts
     .filter(a => !taken.has(a.issuer + a.card_last4))
@@ -354,7 +361,12 @@ async function removePot(id) {
 
 // ----- money waiting to come back -----
 async function loadWaiting() {
-  const data = await api('/pass-through');
+  let data;
+  try {
+    data = await getJson('/pass-through', loadWaiting, { method: 'POST' });
+  } catch (e) {
+    return;
+  }
   document.getElementById('passTotal').textContent = data.waiting_inr ? money(data.waiting_inr) : '';
   document.getElementById('passList').innerHTML = data.items.map(i => `
     <div class="list-row">
@@ -363,7 +375,7 @@ async function loadWaiting() {
         <button type="button" class="chip" onclick="openWriteOffDialog(${i.id}, ${i.left_inr})">Won't come back</button>
         ${i.txn_id ? '' : `<button type="button" class="chip" onclick="removeEarlier(${i.id})">Remove</button>`}
       </span>
-    </div>`).join('') || '<div class="empty">Nothing is waiting.</div>';
+    </div>`).join('') || '<div class="empty" data-loader="loadWaiting">Nothing is waiting.</div>';
 }
 
 function openEarlierDialog() {
@@ -408,6 +420,7 @@ async function removeEarlier(itemId) {
 // ----- names: people and businesses -----
 let namesData = [];
 let namesShown = 'person';
+let namesLoaded = false; // until then "No people found" would be a guess
 
 async function fetchNames() {
   namesData = await api('/names');
@@ -418,7 +431,12 @@ async function fetchNames() {
 const ticked = new Set();
 
 async function loadNames() {
-  await fetchNames();
+  try {
+    namesData = await getJson('/names', loadNames);
+  } catch (e) {
+    return;
+  }
+  namesLoaded = true;
   [...ticked].filter(id => !namesData.some(n => n.id === id)).forEach(id => ticked.delete(id));
   showNames(namesShown);
   showMerges();
@@ -447,6 +465,7 @@ function showNames(kind) {
   namesShown = kind;
   document.getElementById('tabPeople').setAttribute('aria-pressed', kind === 'person');
   document.getElementById('tabBusinesses').setAttribute('aria-pressed', kind === 'business');
+  if (!namesLoaded) return;
   const wanted = document.getElementById('namesSearch').value.trim().toLowerCase();
   const rows = namesData.filter(n => n.kind === kind && [n.name.toLowerCase(), ...n.aliases].some(x => x.includes(wanted)));
   document.getElementById('namesList').innerHTML = rows.map(n => `
@@ -458,7 +477,7 @@ function showNames(kind) {
       <span class="name-actions">
         <button type="button" class="chip" aria-label="Edit ${escapeHtml(n.name)}" onclick="openNameDialog(${n.id})">Edit</button>
       </span>
-    </div>`).join('') || `<div class="empty">No ${kind === 'business' ? 'businesses' : 'people'} found.</div>`;
+    </div>`).join('') || `<div class="empty" data-loader="loadNames">No ${kind === 'business' ? 'businesses' : 'people'} found.</div>`;
   showMergeBar();
 }
 
@@ -505,7 +524,12 @@ async function undoMerge(batch) {
 }
 
 async function showMerges() {
-  const merges = await api('/names/merges');
+  let merges;
+  try {
+    merges = await getJson('/names/merges', showMerges);
+  } catch (e) {
+    return;
+  }
   document.getElementById('mergeHistory').hidden = merges.length === 0;
   document.getElementById('mergeHistoryList').innerHTML = merges.map(m => `
     <div class="list-row">

@@ -111,14 +111,6 @@ def test_budget_counts_only_this_month_and_own_share(client, db):
     budget = [b for b in client.get("/api/v1/budgets").json() if b["category"] == "Grocery"][0]
     assert budget["spent_inr"] == 40.0
 
-def test_statement_upload_reads_only_the_uploaded_lines(client, db):
-    old = ingest(db, "ICICI Bank Acct XX111 debited for Rs 75.00 on 10-Dec-26; SOMEONE credited. UPI:600000000023.")
-    old.merchant_clean = "Edited"
-    db.commit()
-    res = client.post("/api/v1/parser/upload-statement", files={"file": ("a.csv", b"05/11/2026,SAMPLE,450.00\n")}).json()
-    db.refresh(old)
-    assert res["ingested_count"] == 0 and old.merchant_clean == "Edited"
-
 def test_other_websites_get_no_cors_permission(client):
     res = client.get("/api/v1/transactions", headers={"Origin": "http://elsewhere.example"})
     assert "access-control-allow-origin" not in res.headers

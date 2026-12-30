@@ -20,6 +20,7 @@ _test_db_dir = tempfile.mkdtemp(prefix="expense-tracker-tests-")
 atexit.register(shutil.rmtree, _test_db_dir, ignore_errors=True)
 os.environ["DATABASE_URL"] = f"sqlite:///{_test_db_dir}/test.db"
 os.environ["OWN_ACCOUNTS_FILE"] = f"{_test_db_dir}/no-own-accounts.json"
+os.environ["ALLOWED_HOSTS"] = "testserver"  # the name the test client calls the server by
 
 from app.core.database import Base, get_db
 from app.main import app

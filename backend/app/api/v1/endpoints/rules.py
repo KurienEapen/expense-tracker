@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -34,9 +35,14 @@ class MerchantRuleResponse(BaseModel):
     confidence: float
     created_at_utc: datetime
     updated_at_utc: datetime
+    matched_count: int = 0  # entries with exactly this name, when a rule is saved
+    updated_count: int = 0  # how many of them the rule changed
 
     class Config:
         from_attributes = True
+
+# Categories the app chose by itself; anything else was the user's own answer
+_CHOSEN_BY_APP = ("auto", "learned_cascade", "user_rule_cascade")
 
 @router.get("/merchant", response_model=List[MerchantRuleResponse])
 def list_merchant_rules(db: Session = Depends(get_db)):
@@ -65,7 +71,8 @@ def create_or_update_merchant_rule(
     db: Session = Depends(get_db)
 ):
     """
-    Creates or updates a custom merchant rule and cascades the category to all matching transactions.
+    Creates or updates a merchant rule. It covers that exact name, for new payments and
+    for past ones the app filed itself. Categories picked by hand and repayments stay.
     """
     clean_pattern = payload.rule_pattern.strip().lower()
     target_cat = payload.rule_category.strip()
@@ -93,17 +100,21 @@ def create_or_update_merchant_rule(
         )
         db.add(rule)
 
-    # Cascade to all past transactions matching this pattern
-    matching_txns = db.query(Transaction).filter(
-        Transaction.status != "ignored"
+    # Exact names, as for new payments: part of a name also hits unrelated merchants
+    matching = db.query(Transaction).filter(
+        Transaction.status != "ignored",
+        func.lower(func.trim(Transaction.merchant_clean)) == clean_pattern
     ).all()
-
-    for txn in matching_txns:
-        merchant_str = (txn.merchant_clean or txn.merchant_raw or "").lower()
-        if clean_pattern in merchant_str:
-            txn.category = target_cat
-            txn.needs_review = False
-            txn.review_source = "user_rule_cascade"
+    updated = 0
+    for txn in matching:
+        by_hand = txn.category != "Uncategorized" and (txn.review_source or "auto") not in _CHOSEN_BY_APP
+        if by_hand or txn.category in ("Repayments", "Repayment"):
+            continue
+        txn.category = target_cat
+        txn.needs_review = False
+        txn.review_source = "user_rule_cascade"
+        txn.reviewed_at_utc = datetime.utcnow()
+        updated += 1
 
     db.commit()
     db.refresh(rule)
@@ -116,7 +127,9 @@ def create_or_update_merchant_rule(
         is_user_defined=rule.is_user_defined,
         confidence=rule.confidence,
         created_at_utc=rule.created_at_utc,
-        updated_at_utc=rule.updated_at_utc
+        updated_at_utc=rule.updated_at_utc,
+        matched_count=len(matching),
+        updated_count=updated
     )
 
 @router.delete("/merchant/{rule_id}")

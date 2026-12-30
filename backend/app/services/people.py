@@ -110,14 +110,21 @@ def _paid_note(txn_id: int) -> str:
     return f"Paid for bill {txn_id}"
 
 
-def _clear_shares(db: Session, txn: Transaction) -> None:
-    """Takes back everything a split of this bill did: shares, offsets and linked payments."""
+def clear_shares(db: Session, txn: Transaction, person_id: Optional[int] = None) -> None:
+    """
+    Takes back everything a split of this bill did: shares, offsets and linked payments.
+    For one person when given, else for everyone on the bill.
+    """
     mine = db.query(BalanceEntry).filter(
         BalanceEntry.txn_id == txn.id, BalanceEntry.kind.in_(["share", "carried", "cash"]))
+    linked = db.query(BalanceEntry).filter(
+        BalanceEntry.kind == "payment", BalanceEntry.note == _paid_note(txn.id))
+    if person_id:
+        mine = mine.filter(BalanceEntry.person_id == person_id)
+        linked = linked.filter(BalanceEntry.person_id == person_id)
     for entry in mine:
         db.delete(entry)
-    for entry in db.query(BalanceEntry).filter(
-            BalanceEntry.kind == "payment", BalanceEntry.note == _paid_note(txn.id)):
+    for entry in linked:
         undo(db, entry)
     db.flush()
 
@@ -147,12 +154,16 @@ def _settle_paid(db: Session, person: Person, txn: Transaction, paise: int) -> N
         Transaction.transacted_at_utc >= txn.transacted_at_utc,
         Transaction.transacted_at_utc <= txn.transacted_at_utc + timedelta(days=60),
     ).order_by(Transaction.transacted_at_utc)
+    # A receipt in their full name comes before one that only shares the first name
+    theirs = []
     for credit in later:
-        found, _ = match_person(db, credit.merchant_clean or "")
+        found, confirmed = match_person(db, credit.merchant_clean or "")
         if found and found.id == person.id and not is_linked(db, credit.id):
-            record_payment(db, person, credit)
-            person.entries[-1].note = _paid_note(txn.id)
-            return
+            theirs.append((not confirmed, credit))
+    if theirs:
+        record_payment(db, person, min(theirs, key=lambda pair: pair[0])[1])
+        person.entries[-1].note = _paid_note(txn.id)
+        return
     person.entries.append(BalanceEntry(
         kind="cash", amount_paise=-paise, txn_id=txn.id, note="Already marked paid"))
 
@@ -177,7 +188,7 @@ def split_bill(db: Session, txn: Transaction, my_share_paise: int, shares: list,
         BalanceEntry.kind == "cash", BalanceEntry.txn_id == txn.id)}
     before |= {e.person_id for e in db.query(BalanceEntry).filter(
         BalanceEntry.kind == "payment", BalanceEntry.note == _paid_note(txn.id))}
-    _clear_shares(db, txn)
+    clear_shares(db, txn)
     txn.is_split = True
     txn.my_share_paise = my_share_paise
     txn.reimbursable_paise = txn.amount_paise - my_share_paise
@@ -199,7 +210,7 @@ def split_bill(db: Session, txn: Transaction, my_share_paise: int, shares: list,
 
 
 def not_shared(db: Session, txn: Transaction) -> None:
-    _clear_shares(db, txn)
+    clear_shares(db, txn)
     txn.is_split = False
     txn.my_share_paise = None
     txn.reimbursable_paise = 0
@@ -228,15 +239,19 @@ def should_ask_split(db: Session, txn: Transaction) -> bool:
     return not (len(answered) == 2 and all(state == "just_me" for state, in answered))
 
 
-def open_person_for(db: Session, txn: Transaction, name: Optional[str]) -> Optional[Person]:
-    """The person this money could settle with: named like them, with a balance that way."""
-    if not name:
-        return None
-    person, _ = match_person(db, name)
+def open_person_for(db: Session, txn: Transaction, name: Optional[str]) -> Tuple[Optional[Person], bool]:
+    """
+    (person, confirmed): who this money could settle with, named like them and with a
+    balance that way. Unconfirmed means only the first name agrees, so the user must be
+    shown who it is before any balance moves.
+    """
+    person, confirmed = match_person(db, name or "")
     if not person:
-        return None
+        return None, False
     owed = balance(person)
-    return person if (owed > 0 if txn.transaction_type == "credit" else owed < 0) else None
+    if owed > 0 if txn.transaction_type == "credit" else owed < 0:
+        return person, confirmed
+    return None, False
 
 
 def is_linked(db: Session, txn_id: int) -> bool:
@@ -319,8 +334,10 @@ def undo(db: Session, entry: BalanceEntry) -> None:
     elif txn and entry.kind in ("friend_paid", "settle"):
         db.delete(txn)
     elif txn and entry.kind == "share":
-        # The share returns to "no name yet" on the same bill
-        pass
+        # The share returns to "no name yet" on the same bill, and whatever had settled
+        # it goes too: a payment for a share that is gone would read as a debt
+        clear_shares(db, txn, entry.person_id)
+        return
     db.delete(entry)
 
 
@@ -333,7 +350,9 @@ def person_for_spelling(db: Session, spelling: Optional[str]) -> Optional[Person
     alias = db.query(PersonAlias).filter(PersonAlias.alias == wanted).first()
     if alias:
         return db.get(Person, alias.person_id)
-    return next((p for p in db.query(Person) if norm(p.name) == wanted), None)
+    # Names only: an import asks this for hundreds of names in a row
+    found = next((i for i, name in db.query(Person.id, Person.name) if norm(name) == wanted), None)
+    return db.get(Person, found) if found else None
 
 
 def spellings_matching(db: Session, search: str) -> list:

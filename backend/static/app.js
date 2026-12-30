@@ -109,7 +109,7 @@ function writeDatesToHash() {
   const params = new URLSearchParams(txDates.range === 'custom'
     ? Object.entries({ from: txDates.from, to: txDates.to }).filter(([, v]) => v)
     : [['range', txDates.range]]);
-  history.replaceState(null, '', `#transactions?${params}`);
+  history.replaceState(history.state, '', `#transactions?${params}`);
 }
 
 function showDateControls() {
@@ -183,9 +183,7 @@ function fillMonthOptions(firstDate) {
 // Every account ever seen, so the filter does not depend on the period being looked at
 async function loadAccountOptions() {
   try {
-    const res = await fetch('/api/v1/transactions/summary');
-    if (!res.ok) return;
-    const { issuer_breakdown: items } = await res.json();
+    const { issuer_breakdown: items } = await getJson('/transactions/summary', loadAccountOptions);
     const select = document.getElementById('issuerFilter');
     const current = select.value;
     select.innerHTML = `<option value="">All accounts</option>` + items.map(i => `<option value="${escapeHtml(i.issuer)}">${escapeHtml(i.issuer)}</option>`).join('');
@@ -195,31 +193,79 @@ async function loadAccountOptions() {
   }
 }
 
+// Everything a page shows is loaded through here. What fails is kept with the way to load it
+// again, so the bar can say the numbers may be old and the next answer can put them right.
+const failedLoads = new Map();
+
+async function getJson(path, loader, options) {
+  // A sleeping computer never answers, and requests left waiting block the ones after them
+  options = { signal: AbortSignal.timeout?.(15000), ...options };
+  const key = `${loader.name} ${path.split('?')[0]}`;
+  let answered = false;
+  try {
+    const res = await fetch(`/api/v1${path}`, options);
+    answered = true;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    failedLoads.delete(key);
+    return data;
+  } catch (err) {
+    failedLoads.set(key, { loader, answered });
+    // "Loading…" and "Nothing here" would both be untrue now. Rows already shown stay
+    document.querySelectorAll(`[data-loader="${loader.name}"]`).forEach(el => { el.textContent = 'Could not load this.'; });
+    throw err;
+  } finally {
+    showConnection();
+  }
+}
+
+function showConnection() {
+  const failed = [...failedLoads.values()];
+  document.getElementById('connectionBar').hidden = failed.length === 0;
+  if (!failed.length) return;
+  const message = failed.some(f => !f.answered || f.loader === refreshIfChanged)
+    ? "Can't reach Passbook. These numbers may be out of date."
+    : 'Some of this did not load. These numbers may be out of date.';
+  const text = document.getElementById('connectionText');
+  if (text.textContent !== message) text.textContent = message; // announced once, not at every check
+}
+
+async function retryConnection() {
+  const button = document.getElementById('connectionRetry');
+  if (button.getAttribute('aria-disabled')) return;
+  button.setAttribute('aria-disabled', 'true'); // not disabled, which would drop the keyboard focus
+  button.textContent = 'Trying…';
+  // A refusal comes back at once: hold on long enough to show that it was tried
+  await Promise.all([refreshIfChanged(), new Promise(done => setTimeout(done, 500))]);
+  button.removeAttribute('aria-disabled');
+  button.textContent = 'Try again';
+}
+
 let ledgerVersion = null;
 async function refreshIfChanged() {
   if (document.hidden) return;
+  const wasDown = [...failedLoads.values()].some(f => f.loader === refreshIfChanged);
+  let version;
   try {
-    const res = await fetch('/api/v1/transactions/version');
-    if (!res.ok) return;
-    const { version } = await res.json();
-    if (ledgerVersion && version !== ledgerVersion) {
-      loadSummaryStats();
-      loadRecentTransactions();
-      loadUnreviewedQueue();
-      const hash = window.location.hash;
-      if (hash.startsWith('#transactions')) loadFullTransactions();
-      if (hash === '#analytics') loadAnalyticsTrends();
-    }
-    ledgerVersion = version;
+    ({ version } = await getJson('/transactions/version', refreshIfChanged, { signal: AbortSignal.timeout?.(8000) }));
   } catch (err) {
-    console.warn('Refresh check failed:', err);
+    return; // the bar says so
   }
+  const again = new Set([...failedLoads.values()].map(f => f.loader));
+  if (wasDown || (ledgerVersion && version !== ledgerVersion)) {
+    [loadSummaryStats, loadRecentTransactions, loadUnreviewedQueue].forEach(load => again.add(load));
+    // These two follow the ledger; after an outage any page may be old
+    const page = addressSection();
+    if (wasDown || page === 'transactions' || page === 'analytics') sectionLoaders(page).forEach(load => again.add(load));
+    if (wasDown) again.add(checkActiveTripBanner);
+  }
+  ledgerVersion = version;
+  await Promise.all([...again].map(load => load()));
 }
 
 let recentTxnsCache = [];
 let allTxnsCache = [];
 let unreviewedCache = [];
-const promptedRepayTxnIds = new Set();
 
 document.addEventListener('DOMContentLoaded', () => {
   initAppTitle();
@@ -232,13 +278,17 @@ document.addEventListener('DOMContentLoaded', () => {
   updateDebugModeUI();
   loadRecentTransactions();
   loadUnreviewedQueue();
-  setupDragAndDrop();
 
   handleHashRouting();
   refreshIfChanged();
   setInterval(refreshIfChanged, 10000);
   document.addEventListener('visibilitychange', refreshIfChanged);
+  window.addEventListener('online', refreshIfChanged);
   window.addEventListener('hashchange', handleHashRouting);
+  window.addEventListener('popstate', closeBoxOnBack);
+  if (history.state?.box) history.back(); // a reload closes the box, so its step goes too
+  // Loading reports itself in the bar; this is for a window or a save that failed without a word
+  window.addEventListener('unhandledrejection', () => showToast('That did not work. Please try again.', 'danger'));
 
   // Non-modal Popover & Panel dismissal handlers
   window.addEventListener('click', (e) => {
@@ -258,14 +308,32 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-function handleHashRouting() {
-  const [rawHash, query] = (window.location.hash || '#dashboard').replace('#', '').trim().split('?');
-  if (rawHash === 'transactions' && query) readDatesFromHash(query);
-  const validSections = ['dashboard', 'transactions', 'review', 'budgets', 'analytics', 'upload', 'tags', 'people', 'names'];
-  const targetSection = validSections.includes(rawHash) ? rawHash : 'dashboard';
-  showSection(targetSection);
+// The page the address names, and the overview when it names none
+function addressSection() {
+  return window.location.hash.slice(1).split('?')[0].trim() || 'dashboard';
 }
 
+function handleHashRouting() {
+  const query = window.location.hash.split('?')[1];
+  if (addressSection() === 'transactions' && query) readDatesFromHash(query);
+  const validSections = ['dashboard', 'transactions', 'review', 'budgets', 'analytics', 'upload', 'tags', 'people', 'names'];
+  if (!validSections.includes(addressSection())) history.replaceState(null, '', '#dashboard');
+  showSection(addressSection());
+}
+
+// What each page loads when it opens
+function sectionLoaders(sectionId) {
+  return {
+    transactions: [loadFullTransactions],
+    tags: [loadTripsAndTags],
+    review: [loadUnreviewedQueue],
+    budgets: [loadBudgets, loadMerchantRules, loadPots],
+    analytics: [loadAnalyticsTrends],
+    people: [loadPeople],
+    names: [loadNames],
+    upload: [loadImportAccounts]
+  }[sectionId] || [];
+}
 
 function initAppTitle() {
   const title = (window.APP_CONFIG && window.APP_CONFIG.APP_TITLE) ? window.APP_CONFIG.APP_TITLE : "Passbook";
@@ -296,6 +364,13 @@ function showSection(sectionId) {
     'names': 'Names'
   };
 
+  // The address always names the page on screen, so Back and a reload land where expected
+  if (addressSection() !== sectionId) {
+    // A page opened from a box takes the box's step, so Back returns to the page before
+    history[history.state?.box ? 'replaceState' : 'pushState'](null, '', `#${sectionId}`);
+  }
+  closeTagPopover();
+  document.body.dataset.section = sectionId;
   document.getElementById('pageTitle').textContent = titleMap[sectionId] || 'Overview';
   // This picker is for the overview; the transaction list has its own dates
   document.getElementById('periodBar').style.display = sectionId === 'dashboard' ? 'flex' : 'none';
@@ -308,46 +383,54 @@ function showSection(sectionId) {
   });
 
   // Update nav highlight
-  document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
-  document.querySelectorAll('.mobile-nav-item').forEach(item => item.classList.remove('active'));
-  const navItem = document.querySelector(`.nav-item[href="#${sectionId}"]`);
-  if (navItem) navItem.classList.add('active');
+  document.querySelectorAll('.nav-item, .mobile-nav-item').forEach(item => {
+    // More stands in for the pages behind it
+    const here = item.id === 'mobNavMore' ? Boolean(document.querySelector(`#moreSheet [href="#${sectionId}"]`))
+      : item.getAttribute('href') === `#${sectionId}`;
+    item.classList.toggle('active', here);
+    if (here) item.setAttribute('aria-current', item.id === 'mobNavMore' ? 'true' : 'page');
+    else item.removeAttribute('aria-current');
+  });
   window.scrollTo(0, 0);
-
-  const mobItem = document.getElementById(`mobNav${sectionId.charAt(0).toUpperCase() + sectionId.slice(1)}`);
-  if (mobItem) mobItem.classList.add('active');
-  document.querySelectorAll('.nav-item, .mobile-nav-item').forEach(item =>
-    item.classList.contains('active') ? item.setAttribute('aria-current', 'page') : item.removeAttribute('aria-current'));
 
   if (sectionId === 'transactions') {
     showDateControls();
     writeDatesToHash();
-    loadFullTransactions();
-  } else if (sectionId === 'tags') {
-    loadTripsAndTags();
-  } else if (sectionId === 'review') {
-    loadUnreviewedQueue();
-  } else if (sectionId === 'budgets') {
-    loadBudgets();
-    loadMerchantRules();
-    loadPots();
-  } else if (sectionId === 'analytics') {
-    loadAnalyticsTrends();
-  } else if (sectionId === 'people') {
-    loadPeople();
-  } else if (sectionId === 'names') {
-    loadNames();
+  } else {
+    toggleFilters(false);
   }
+  sectionLoaders(sectionId).forEach(load => load());
+}
+
+// The phone's More sheet
+function openMore() {
+  const button = document.getElementById('mobNavMore');
+  const sheet = document.getElementById('moreSheet');
+  button.focus(); // focus returns to what had it, and Safari doesn't focus what is tapped
+  sheet.style.display = 'flex';
+  button.setAttribute('aria-expanded', true);
+  // It opens under the finger: the second tap of a double tap must not press what appeared there
+  const { top, left } = button.getBoundingClientRect();
+  const secondTap = e => {
+    if (e.clientY < top || e.clientX < left) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  sheet.addEventListener('click', secondTap, true);
+  setTimeout(() => sheet.removeEventListener('click', secondTap, true), 400);
+}
+
+function closeMore(sectionId) {
+  document.getElementById('moreSheet').style.display = 'none';
+  document.getElementById('mobNavMore').setAttribute('aria-expanded', false);
+  if (!sectionId || sectionId === addressSection()) return;
+  showSection(sectionId);
+  setTimeout(() => document.getElementById('pageTitle').focus({ preventScroll: true }), 0); // after the sheet has handed focus back
 }
 
 async function loadSummaryStats() {
   try {
-    const res = await fetch(`/api/v1/transactions/summary?${periodQuery()}`);
-    if (!res.ok) {
-      console.warn('Failed to fetch summary stats, status:', res.status);
-      return;
-    }
-    const data = await res.json();
+    const data = await getJson(`/transactions/summary?${periodQuery()}`, loadSummaryStats);
 
     // Update Title if returned from API
     if (data.app_title) {
@@ -398,6 +481,7 @@ async function loadSummaryStats() {
       badge.textContent = data.unreviewed_count > 99 && badge !== badgeEl ? '99+' : data.unreviewed_count;
       badge.style.display = data.unreviewed_count > 0 ? 'inline-flex' : 'none';
     }
+    document.getElementById('mobNavReview').setAttribute('aria-label', data.unreviewed_count ? `Review, ${data.unreviewed_count} to sort` : 'Review');
 
     // Category Breakdown List
     renderCategoryBreakdown(data.category_breakdown);
@@ -406,18 +490,14 @@ async function loadSummaryStats() {
     renderIssuerBreakdown(data.issuer_breakdown);
 
   } catch (err) {
-    console.error('Failed loading stats:', err);
-    const catContainer = document.getElementById('categoryBreakdownList');
-    if (catContainer) {
-      catContainer.innerHTML = `<div class="empty">Unable to reach the server. Check that it is running, then reload.</div>`;
-    }
+    console.warn('Failed loading stats:', err);
   }
 }
 
 function renderCategoryBreakdown(items) {
   const container = document.getElementById('categoryBreakdownList');
   if (!items || items.length === 0) {
-    container.innerHTML = `<div style="color:var(--text-muted); padding:12px;">Nothing spent in this period.</div>`;
+    container.innerHTML = `<div style="color:var(--text-muted); padding:12px;" data-loader="loadSummaryStats">Nothing spent in this period.</div>`;
     return;
   }
 
@@ -442,7 +522,7 @@ function renderIssuerBreakdown(items) {
   if (!container) return;
 
   if (!items || items.length === 0) {
-    container.innerHTML = `<div style="color:var(--text-muted); padding:12px;">No spending in this period.</div>`;
+    container.innerHTML = `<div style="color:var(--text-muted); padding:12px;" data-loader="loadSummaryStats">No spending in this period.</div>`;
     return;
   }
 
@@ -472,8 +552,6 @@ function openTransactions({ category = '', issuer = '' }) {
   const choice = document.getElementById('periodSelect').value;
   const range = { this: 'month', last: 'lastmonth', all: 'all' }[choice] || 'custom';
   txDates = range === 'custom' ? { range, from, to } : { range, from: '', to: '' };
-  // A history entry, so Back returns to the overview
-  history.pushState(null, '', '#transactions');
   showSection('transactions');
 }
 
@@ -483,27 +561,24 @@ function filterByIssuer(issuer) {
 
 async function loadRecentTransactions() {
   try {
-    const res = await fetch('/api/v1/transactions?limit=8');
-    if (!res.ok) return;
-    const items = await res.json();
+    const items = await getJson('/transactions?limit=8', loadRecentTransactions);
 
     const tbody = document.getElementById('recentTransactionsTable');
     const mobileList = document.getElementById('recentTransactionsMobile');
 
     recentTxnsCache = items || [];
+    showRepaymentBanner();
 
     if (!items || items.length === 0) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:24px;">No transactions recorded. Sync from phone app or upload statement.</td></tr>`;
-      if (mobileList) mobileList.innerHTML = `<div style="text-align:center; color:var(--text-muted); padding:24px;">No transactions recorded.</div>`;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5" data-loader="loadRecentTransactions" style="text-align:center; color:var(--text-muted); padding:24px;">No transactions recorded. Sync from phone app or upload statement.</td></tr>`;
+      if (mobileList) mobileList.innerHTML = `<div data-loader="loadRecentTransactions" style="text-align:center; color:var(--text-muted); padding:24px;">No transactions recorded.</div>`;
       return;
     }
 
     if (tbody) tbody.innerHTML = items.map(t => renderTransactionRow(t, false)).join('');
     if (mobileList) mobileList.innerHTML = items.map(t => renderMobileTransactionCard(t)).join('');
-
-    checkAndPromptRepayment(items);
   } catch (err) {
-    console.error('Failed loading recent transactions:', err);
+    console.warn('Failed loading recent transactions:', err);
   }
 }
 
@@ -542,6 +617,17 @@ function showActiveFilters() {
   const active = Object.values(FILTER_IDS).map(id => document.getElementById(id));
   active.forEach(el => el.classList.toggle('filter-on', Boolean(el.value)));
   document.getElementById('clearFilters').hidden = !active.some(el => el.value);
+  // On a phone the pickers are folded away: the button counts what is on, and the line below names it
+  const picked = active.filter(el => el.value && el.id !== 'searchInput');
+  const toggle = document.getElementById('filtersToggle');
+  toggle.classList.toggle('filter-on', picked.length > 0);
+  toggle.innerHTML = picked.length ? `Filters · ${picked.length}<span class="sr-only"> on</span>` : 'Filters';
+  document.getElementById('filterNames').textContent = picked.map(el => el.selectedOptions[0].text).join(', ');
+}
+
+function toggleFilters(open = document.getElementById('filterPanel').hidden) {
+  document.getElementById('filterPanel').hidden = !open;
+  document.getElementById('filtersToggle').setAttribute('aria-expanded', open);
 }
 
 // Dates stay as they are
@@ -559,7 +645,11 @@ async function updateCategoryFilter() {
   const select = document.getElementById('categoryFilter');
   const current = select.value;
   select.disabled = Boolean(kind) && kind !== 'spending' && kind !== 'income';
-  typeOptions = typeOptions || await (await fetch('/api/v1/categories/types')).json();
+  try {
+    typeOptions = typeOptions || await getJson('/categories/types', updateCategoryFilter);
+  } catch (err) {
+    return showActiveFilters(); // the categories offered stay as they were
+  }
   const names = kind === 'spending' ? typeOptions.spending
     : kind === 'income' ? typeOptions.income : categoryList;
   const list = select.disabled ? [] : [...new Set(['Uncategorized', ...names])];
@@ -569,21 +659,24 @@ async function updateCategoryFilter() {
   showActiveFilters();
 }
 
+let shownFilters = null; // what the rows on screen are the answer to
+let totalledFilters = null;
+
 async function loadFullTransactions(append = false) {
   const request = ++txRequest;
   const offset = append === true ? allTxnsCache.length : 0;
   const pageSize = 100;
   const filters = txFilters();
   showActiveFilters();
-  const url = `/api/v1/transactions?limit=${pageSize}&offset=${offset}&sort=${txSort.key}&order=${txSort.order}&${filters}`;
+  const url = `/transactions?limit=${pageSize}&offset=${offset}&sort=${txSort.key}&order=${txSort.order}&${filters}`;
   showSortState();
   if (append !== true) loadTotals(filters, request);
 
   try {
-    const res = await fetch(url);
-    if (!res.ok) return;
-    const page = await res.json();
+    const page = await getJson(url, loadFullTransactions);
     if (request !== txRequest) return; // a newer filter has taken over
+    shownFilters = String(filters);
+    document.getElementById('txStale').textContent = '';
     const items = append === true ? allTxnsCache.concat(page) : page;
     allTxnsCache = items || [];
     document.getElementById('loadMoreBtn').style.display = page.length === pageSize ? 'block' : 'none';
@@ -592,23 +685,28 @@ async function loadFullTransactions(append = false) {
     const mobileList = document.getElementById('fullTransactionsMobile');
 
     if (!items || items.length === 0) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:24px;">No matching transactions found.</td></tr>`;
-      if (mobileList) mobileList.innerHTML = `<div style="text-align:center; color:var(--text-muted); padding:24px;">No matching transactions found.</div>`;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="6" data-loader="loadFullTransactions" style="text-align:center; color:var(--text-muted); padding:24px;">No matching transactions found.</td></tr>`;
+      if (mobileList) mobileList.innerHTML = `<div data-loader="loadFullTransactions" style="text-align:center; color:var(--text-muted); padding:24px;">No matching transactions found.</div>`;
       return;
     }
 
     if (tbody) tbody.innerHTML = items.map(t => renderTransactionRow(t, true)).join('');
     if (mobileList) mobileList.innerHTML = items.map(t => renderMobileTransactionCard(t)).join('');
   } catch (err) {
-    console.error('Failed loading full transactions:', err);
+    console.warn('Failed loading full transactions:', err);
+    // Older rows stay, but must not pass for the answer to a new choice
+    if (request === txRequest) {
+      document.getElementById('txStale').textContent = shownFilters !== null && shownFilters !== String(filters)
+        ? 'Could not load what you chose. This list is from before.' : '';
+    }
   }
 }
 
 async function loadTotals(filters, request) {
   try {
-    const res = await fetch(`/api/v1/transactions/totals?${filters}`);
-    if (!res.ok || request !== txRequest) return;
-    const data = await res.json();
+    const data = await getJson(`/transactions/totals?${filters}`, loadFullTransactions);
+    if (request !== txRequest) return;
+    totalledFilters = String(filters);
     const money = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(v);
     const day = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
     const [from, to] = txDateRange();
@@ -622,6 +720,9 @@ async function loadTotals(filters, request) {
     fillMonthOptions(data.first_date);
   } catch (err) {
     console.warn('Failed to load totals:', err);
+    if (request === txRequest && totalledFilters !== String(filters)) {
+      document.getElementById('txTotals').textContent = 'Could not load the totals.';
+    }
   }
 }
 
@@ -885,15 +986,11 @@ function renderMobileTransactionCard(t) {
 
 async function loadUnreviewedQueue() {
   try {
-    const res = await fetch('/api/v1/categories/unreviewed?limit=500');
-    if (!res.ok) return;
-    const items = await res.json();
-    unreviewedCache = items || [];
-
+    unreviewedCache = await getJson('/categories/unreviewed?limit=500', loadUnreviewedQueue) || [];
+    showRepaymentBanner();
     renderReviewQueue();
-
   } catch (err) {
-    console.error('Failed loading unreviewed queue:', err);
+    console.warn('Failed loading unreviewed queue:', err);
   }
 }
 
@@ -908,7 +1005,7 @@ function renderReviewQueue() {
   document.getElementById('reviewQueueBadge').textContent = `${items.length} to review`;
 
   if (items.length === 0) {
-    container.innerHTML = `<div class="empty">Nothing to review. Every transaction has a category.</div>`;
+    container.innerHTML = `<div class="empty" data-loader="loadUnreviewedQueue">Nothing to review. Every transaction has a category.</div>`;
     return;
   }
 
@@ -1052,12 +1149,12 @@ async function dismissTxnDirect(txnId) {
     const res = await fetch(`/api/v1/categories/${txnId}/dismiss-non-transactional`, {
       method: 'POST'
     });
-    if (res.ok) {
-      loadSummaryStats();
-      loadFullTransactions();
-    }
+    if (!res.ok) throw new Error(res.status);
+    loadSummaryStats();
+    loadFullTransactions();
   } catch (err) {
     console.error('Failed to dismiss txn:', err);
+    showToast('Could not remove that entry', 'danger');
   }
 }
 
@@ -1065,14 +1162,10 @@ let customCategoriesCache = [];
 
 async function loadCategoryCatalog() {
   try {
-    const [catRes, customRes] = await Promise.all([
-      fetch('/api/v1/categories/catalog'),
-      fetch('/api/v1/categories/custom')
+    const [list, customList] = await Promise.all([
+      getJson('/categories/catalog', loadCategoryCatalog),
+      getJson('/categories/custom', loadCategoryCatalog)
     ]);
-
-    if (!catRes.ok) return;
-    const list = await catRes.json();
-    const customList = customRes.ok ? await customRes.json() : [];
     customCategoriesCache = customList;
     categoryList = list;
     const customMap = new Map(customList.map(c => [c.name.toLowerCase(), c]));
@@ -1112,7 +1205,7 @@ async function loadCategoryCatalog() {
       }).join('');
     }
   } catch (err) {
-    console.error('Failed to load category catalog:', err);
+    console.warn('Failed to load category catalog:', err);
   }
 }
 
@@ -1137,6 +1230,7 @@ async function handleCreateCategory(e) {
     }
   } catch (err) {
     console.error('Failed creating category:', err);
+    showToast('Could not add that category', 'danger');
   }
 }
 
@@ -1166,12 +1260,12 @@ function promptDeleteCustomCategory(id, name) {
 async function executeDeleteCustomCategory(id) {
   try {
     const res = await fetch(`/api/v1/categories/custom/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      closeConfirmDialog();
-      await loadCategoryCatalog();
-    }
+    if (!res.ok) throw new Error(res.status);
+    closeConfirmDialog();
+    await loadCategoryCatalog();
   } catch (err) {
     console.error('Failed to delete category:', err);
+    showToast('Could not remove that category', 'danger');
   }
 }
 
@@ -1187,12 +1281,10 @@ async function loadBudgets() {
   if (!container) return;
 
   try {
-    const res = await fetch('/api/v1/budgets');
-    if (!res.ok) return;
-    const items = await res.json();
+    const items = await getJson('/budgets', loadBudgets);
 
     if (!items || items.length === 0) {
-      container.innerHTML = `<div style="color:var(--text-muted); padding:12px; text-align:center;">No custom category budgets set yet.</div>`;
+      container.innerHTML = `<div data-loader="loadBudgets" style="color:var(--text-muted); padding:12px; text-align:center;">No custom category budgets set yet.</div>`;
       return;
     }
 
@@ -1235,7 +1327,7 @@ async function loadBudgets() {
       `;
     }).join('');
   } catch (err) {
-    console.error('Failed to load budgets:', err);
+    console.warn('Failed to load budgets:', err);
   }
 }
 
@@ -1247,19 +1339,13 @@ async function handleSetBudget(e) {
   if (!category || !monthly_budget_inr || monthly_budget_inr <= 0) return;
 
   try {
-    const res = await fetch('/api/v1/budgets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ category, monthly_budget_inr })
-    });
-
-    if (res.ok) {
-      document.getElementById('budgetLimitInput').value = '';
-      loadBudgets();
-      loadSummaryStats();
-    }
+    await api('/budgets', { category, monthly_budget_inr });
+    document.getElementById('budgetLimitInput').value = '';
+    loadBudgets();
+    loadSummaryStats();
   } catch (err) {
     console.error('Failed to save budget:', err);
+    showToast(err.message, 'danger');
   }
 }
 
@@ -1267,12 +1353,12 @@ async function deleteBudget(budgetId) {
   if (!confirm('Remove this category budget limit?')) return;
   try {
     const res = await fetch(`/api/v1/budgets/${budgetId}`, { method: 'DELETE' });
-    if (res.ok) {
-      loadBudgets();
-      loadSummaryStats();
-    }
+    if (!res.ok) throw new Error(res.status);
+    loadBudgets();
+    loadSummaryStats();
   } catch (err) {
     console.error('Failed to delete budget:', err);
+    showToast('Could not remove that budget', 'danger');
   }
 }
 
@@ -1281,12 +1367,10 @@ async function loadMerchantRules() {
   if (!container) return;
 
   try {
-    const res = await fetch('/api/v1/rules/merchant');
-    if (!res.ok) return;
-    const rules = await res.json();
+    const rules = await getJson('/rules/merchant', loadMerchantRules);
 
     if (!rules || rules.length === 0) {
-      container.innerHTML = `<div style="color:var(--text-muted); padding:12px; text-align:center;">No merchant rules configured yet.</div>`;
+      container.innerHTML = `<div data-loader="loadMerchantRules" style="color:var(--text-muted); padding:12px; text-align:center;">No merchant rules configured yet.</div>`;
       return;
     }
 
@@ -1303,7 +1387,7 @@ async function loadMerchantRules() {
       </div>
     `).join('');
   } catch (err) {
-    console.error('Failed to load merchant rules:', err);
+    console.warn('Failed to load merchant rules:', err);
   }
 }
 
@@ -1325,14 +1409,23 @@ async function handleCreateRule(e) {
     });
 
     if (res.ok) {
+      const rule = await res.json();
+      const entries = n => `${n} earlier ${n === 1 ? 'entry' : 'entries'}`;
+      showToast(rule.matched_count
+        ? `Rule saved. ${entries(rule.updated_count)} changed; any you filed yourself stay as they are.`
+        : `Rule saved, but no entry has exactly the name "${merchant_pattern}" yet.`, rule.matched_count ? 'success' : 'info');
       patternInput.value = '';
       categorySelect.value = '';
       loadMerchantRules();
       loadSummaryStats();
       loadRecentTransactions();
+      loadUnreviewedQueue();
+    } else {
+      throw new Error(res.status);
     }
   } catch (err) {
     console.error('Failed to create merchant rule:', err);
+    showToast('Could not save that rule', 'danger');
   }
 }
 
@@ -1340,79 +1433,11 @@ async function deleteMerchantRule(ruleId) {
   if (!confirm('Delete this custom merchant rule?')) return;
   try {
     const res = await fetch(`/api/v1/rules/merchant/${ruleId}`, { method: 'DELETE' });
-    if (res.ok) {
-      loadMerchantRules();
-    }
+    if (!res.ok) throw new Error(res.status);
+    loadMerchantRules();
   } catch (err) {
     console.error('Failed to delete merchant rule:', err);
-  }
-}
-
-function setupDragAndDrop() {
-  const dropzone = document.getElementById('fileDropzone');
-  if (!dropzone) return;
-
-  ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-    dropzone.addEventListener(eventName, preventDefaults, false);
-  });
-
-  function preventDefaults(e) {
-    e.preventDefault();
-    e.stopPropagation();
-  }
-
-  dropzone.addEventListener('drop', (e) => {
-    const dt = e.dataTransfer;
-    const files = dt.files;
-    if (files.length > 0) {
-      uploadStatementFile(files[0]);
-    }
-  });
-}
-
-function handleFileSelect(e) {
-  const files = e.target.files;
-  if (files.length > 0) {
-    uploadStatementFile(files[0]);
-  }
-}
-
-async function uploadStatementFile(file) {
-  const statusEl = document.getElementById('uploadStatus');
-  if (statusEl) {
-    statusEl.style.display = 'block';
-    statusEl.style.color = 'var(--text-secondary)';
-    statusEl.textContent = `Uploading ${file.name}...`;
-  }
-
-  const formData = new FormData();
-  formData.append('file', file);
-
-  try {
-    const res = await fetch('/api/v1/parser/upload-statement', {
-      method: 'POST',
-      body: formData
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (statusEl) {
-        statusEl.style.color = 'var(--accent-success)';
-        statusEl.textContent = `Imported ${data.ingested_count} records from ${data.filename}`;
-      }
-      loadSummaryStats();
-      loadRecentTransactions();
-    } else {
-      if (statusEl) {
-        statusEl.style.color = 'var(--accent-danger)';
-        statusEl.textContent = `Upload failed: HTTP ${res.status}`;
-      }
-    }
-  } catch (err) {
-    if (statusEl) {
-      statusEl.style.color = 'var(--accent-danger)';
-      statusEl.textContent = `Upload error: ${err.message}`;
-    }
+    showToast('Could not delete that rule', 'danger');
   }
 }
 
@@ -1442,18 +1467,17 @@ const monthName = (key, style = 'short') => new Date(`${key}-01T00:00:00`).toLoc
 async function loadAnalyticsTrends(month) {
   try {
     const wanted = month || document.getElementById('trendMonth').value;
-    const res = await fetch(`/api/v1/analytics/spending${wanted ? `?month=${encodeURIComponent(wanted)}` : ''}`);
-    if (!res.ok) return;
-    trendData = await res.json();
+    trendData = await getJson(`/analytics/spending${wanted ? `?month=${encodeURIComponent(wanted)}` : ''}`, loadAnalyticsTrends);
     renderTrends();
   } catch (err) {
-    console.error('Failed to load trends:', err);
+    console.warn('Failed to load trends:', err);
   }
 }
 
 function renderTrends() {
   const d = trendData;
   document.getElementById('trendEmpty').hidden = d.months.length > 0;
+  document.getElementById('trendEmpty').textContent = 'No spending recorded yet.';
   document.getElementById('trendBody').hidden = d.months.length === 0;
   if (!d.months.length) return;
 
@@ -1637,9 +1661,7 @@ let currentPopoverTxnId = null;
 
 async function checkActiveTripBanner() {
   try {
-    const res = await fetch('/api/v1/tags/active-trip');
-    if (!res.ok) return;
-    const data = await res.json();
+    const data = await getJson('/tags/active-trip', checkActiveTripBanner);
     const banner = document.getElementById('activeTripBanner');
     if (!banner) return;
 
@@ -1651,8 +1673,8 @@ async function checkActiveTripBanner() {
       const nameEl = document.getElementById('activeTripName');
       if (nameEl) nameEl.textContent = currentActiveTrip.name;
       
-      const startStr = currentActiveTrip.start_date ? new Date(currentActiveTrip.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' }) : '';
-      const endStr = currentActiveTrip.end_date ? new Date(currentActiveTrip.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' }) : '';
+      const startStr = currentActiveTrip.start_date ? tripTime(currentActiveTrip.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' }) : '';
+      const endStr = currentActiveTrip.end_date ? tripTime(currentActiveTrip.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' }) : '';
       const totalSpendFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(currentActiveTrip.total_spend_inr || 0);
 
       const datesEl = document.getElementById('activeTripDates');
@@ -1665,7 +1687,7 @@ async function checkActiveTripBanner() {
       banner.style.display = 'none';
     }
   } catch (err) {
-    console.error('Failed to check active trip:', err);
+    console.warn('Failed to check active trip:', err);
   }
 }
 
@@ -1676,9 +1698,7 @@ function viewActiveTripTransactions() {
 
 async function populateTagFilter() {
   try {
-    const res = await fetch('/api/v1/tags');
-    if (!res.ok) return;
-    allTagsCache = await res.json();
+    allTagsCache = await getJson('/tags', populateTagFilter);
 
     const select = document.getElementById('tagFilter');
     if (!select) return;
@@ -1692,7 +1712,7 @@ async function populateTagFilter() {
       select.value = currentVal;
     }
   } catch (err) {
-    console.error('Failed to populate tag filter:', err);
+    console.warn('Failed to populate tag filter:', err);
   }
 }
 
@@ -1702,14 +1722,12 @@ async function loadTripsAndTags() {
   if (!tableBody && !mobileList) return;
 
   try {
-    const res = await fetch('/api/v1/tags');
-    if (!res.ok) return;
-    allTagsCache = await res.json();
+    allTagsCache = await getJson('/tags', loadTripsAndTags);
 
     if (!allTagsCache || allTagsCache.length === 0) {
       const emptyRow = `
         <tr>
-          <td colspan="7" style="text-align:center; padding:36px 16px; color:var(--text-muted);">
+          <td colspan="7" data-loader="loadTripsAndTags" style="text-align:center; padding:36px 16px; color:var(--text-muted);">
             <div style="font-weight:600; color:var(--text-secondary); margin-bottom:4px;">No trips or tags created yet</div>
             <div style="font-size:12px; margin-bottom:14px; max-width:400px; margin-left:auto; margin-right:auto;">
               Define an event tag with a start and end date to automatically tag incoming trip expenses.
@@ -1721,7 +1739,7 @@ async function loadTripsAndTags() {
         </tr>
       `;
       if (tableBody) tableBody.innerHTML = emptyRow;
-      if (mobileList) mobileList.innerHTML = `<div style="text-align:center; padding:24px; color:var(--text-muted); font-size:12px;">No trips or tags defined yet</div>`;
+      if (mobileList) mobileList.innerHTML = `<div data-loader="loadTripsAndTags" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12px;">No trips or tags defined yet</div>`;
       return;
     }
 
@@ -1732,7 +1750,7 @@ async function loadTripsAndTags() {
       mobileList.innerHTML = allTagsCache.map(tag => renderTagMobileCard(tag)).join('');
     }
   } catch (err) {
-    console.error('Failed loading trips and tags:', err);
+    console.warn('Failed loading trips and tags:', err);
   }
 }
 
@@ -1742,8 +1760,8 @@ function renderTagTableRow(tag) {
   // Date window
   let windowHtml = '<span style="font-size:12px; color:var(--text-muted);">Standard Tag</span>';
   if (tag.start_date && tag.end_date) {
-    const startStr = new Date(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
-    const endStr = new Date(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
+    const startStr = tripTime(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+    const endStr = tripTime(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
     windowHtml = `
       <div style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--text-secondary); font-family:var(--font-mono);">
         ${SVG_ICONS.calendar}
@@ -1758,8 +1776,8 @@ function renderTagTableRow(tag) {
     statusHtml = `<span class="status-pill status-cleared"><span class="pulse-dot"></span> Live Trip</span>`;
   } else if (tag.start_date && tag.end_date) {
     const now = new Date();
-    const start = new Date(tag.start_date);
-    const end = new Date(tag.end_date);
+    const start = tripTime(tag.start_date);
+    const end = tripTime(tag.end_date);
     if (now < start) {
       statusHtml = `<span class="status-pill status-pending">Scheduled</span>`;
     } else if (now > end) {
@@ -1825,8 +1843,8 @@ function renderTagMobileCard(tag) {
 
   let dateStr = 'Standard Tag';
   if (tag.start_date && tag.end_date) {
-    const startStr = new Date(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
-    const endStr = new Date(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+    const startStr = tripTime(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+    const endStr = tripTime(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
     dateStr = `${startStr} – ${endStr}`;
   }
 
@@ -1870,9 +1888,12 @@ function editTagFromButton(tagId) {
 
 function filterByTag(tagName) {
   const select = document.getElementById('tagFilter');
-  if (select) {
-    select.value = tagName;
-  }
+  // A tag made a moment ago may not be among the choices yet, and would silently filter nothing
+  if (![...select.options].some(o => o.value === tagName)) select.add(new Option(tagName, tagName));
+  // All of the trip, not the part that an earlier filter lets through
+  Object.values(FILTER_IDS).forEach(id => { document.getElementById(id).value = ''; });
+  updateCategoryFilter();
+  select.value = tagName;
   txDates = { range: 'all', from: '', to: '' };
   showSection('transactions');
 }
@@ -1966,6 +1987,9 @@ function selectTagColor(btn) {
   document.getElementById('tagFormColor').value = btn.getAttribute('data-color');
 }
 
+// Trip dates are stored as the clock in India shows them, with no zone written
+const tripTime = value => new Date(value + '+05:30');
+
 async function handleSaveTag(event) {
   event.preventDefault();
 
@@ -1983,8 +2007,8 @@ async function handleSaveTag(event) {
     icon,
     color,
     description: description || null,
-    start_date: startDate ? new Date(startDate + 'T00:00:00').toISOString() : null,
-    end_date: endDate ? new Date(endDate + 'T23:59:59').toISOString() : null,
+    start_date: startDate ? startDate + 'T00:00:00' : null,
+    end_date: endDate ? endDate + 'T23:59:59' : null,
     auto_tag_active: autoTagActive,
     apply_to_existing: true
   };
@@ -2020,6 +2044,7 @@ async function handleSaveTag(event) {
     loadFullTransactions();
   } catch (err) {
     console.error('Error saving tag:', err);
+    showToast('Could not save that tag', 'danger');
   }
 }
 
@@ -2075,23 +2100,17 @@ function closeConfirmDialog(event) {
 // --- Repayment Dialog & Review Functions ---
 let currentRepaymentTxn = null;
 
-function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
-  let counterparty = counterpartyOpt;
-  let amountInr = amountInrOpt;
-
-  if (!counterparty || amountInr === undefined) {
-    const t = (recentTxnsCache || []).concat(allTxnsCache || []).find(x => x.id === txnId);
-    if (t) {
-      counterparty = t.counterparty || t.merchant_clean || 'Sender';
-      amountInr = t.amount_inr;
-    } else {
-      counterparty = counterparty || 'Friend';
-      amountInr = amountInr || 0;
-    }
-  }
+function promptRepaymentModal(txnId) {
+  const t = recentTxnsCache.concat(allTxnsCache, unreviewedCache).find(x => x.id === txnId);
+  if (!t) return showToast('That payment is no longer in the list. Refresh the page.', 'danger');
+  const counterparty = t.counterparty || t.merchant_clean || 'Unknown';
+  const amountInr = t.amount_inr;
+  // Whose balance changes. A shared first name is only a guess, so it is asked outright
+  const person = t.repayment_person_name || counterparty;
+  const guess = t.repayment_person_name && !t.repayment_confirmed;
 
   // Money you send settles what you owe; money received settles what they owe
-  const paid = (recentTxnsCache || []).concat(allTxnsCache || [], unreviewedCache || []).find(x => x.id === txnId)?.transaction_type === 'debit';
+  const paid = t.transaction_type === 'debit';
   currentRepaymentTxn = { id: txnId, counterparty, amountInr };
   const modal = document.getElementById('repaymentDialog');
   const title = document.getElementById('repaymentDialogTitle');
@@ -2103,7 +2122,7 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
 
   const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amountInr);
 
-  title.textContent = `Repayment ${paid ? 'to' : 'from'} ${counterparty}?`;
+  title.textContent = `Repayment ${paid ? 'to' : 'from'} ${person}?`;
   body.innerHTML = `
     <div style="display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; align-items:center; justify-content:space-between; padding:12px; background:var(--bg-app); border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
@@ -2116,10 +2135,12 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
         </div>
       </div>
       <p style="margin:0; font-size:13px; color:var(--text-secondary); line-height:1.5;">
-        You ${paid ? 'sent' : 'received'} <strong>${formattedAmount}</strong> ${paid ? 'to' : 'from'} <strong>${escapeHtml(counterparty)}</strong>. Does it settle what ${paid ? 'you owe them' : 'they owe you'}?
+        You ${paid ? 'sent' : 'received'} <strong>${formattedAmount}</strong> ${paid ? 'to' : 'from'} <strong>${escapeHtml(counterparty)}</strong>. ${guess
+          ? `Only the first name matches. Is this <strong>${escapeHtml(person)}</strong>, ${paid ? 'whom you owe' : 'who owes you'}?`
+          : `Does it settle what ${paid ? `you owe ${escapeHtml(person)}` : `${escapeHtml(person)} owes you`}?`}
       </p>
       <div style="font-size:12px; color:var(--text-muted); padding:8px 10px; background:var(--accent-soft); border-radius:var(--radius-sm);">
-        Confirming updates the balance, and this is not counted as ${paid ? 'spending' : 'income'}.
+        Confirming updates ${escapeHtml(person)}'s balance, and this is not counted as ${paid ? 'spending' : 'income'}.
       </div>
     </div>
   `;
@@ -2128,17 +2149,14 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
     try {
       confirmBtn.disabled = true;
       confirmBtn.textContent = 'Recording...';
-      const res = await fetch(`/api/v1/transactions/${txnId}/repayment`, { method: 'POST' });
-      if (!res.ok) throw new Error('Failed to mark repayment');
+      await api(`/transactions/${txnId}/repayment`, { person_id: t.repayment_person_id });
       closeRepaymentDialog();
-      showToast(`Marked ${formattedAmount} from ${counterparty} as Repayment`, 'success');
+      repaymentAnswered(txnId);
+      showToast(`Marked ${formattedAmount} ${paid ? 'to' : 'from'} ${person} as Repayment`, 'success');
       await loadSummaryStats();
       await loadRecentTransactions();
       await loadFullTransactions();
-      const revSec = document.getElementById('sectionReviewQueue');
-      if (revSec && revSec.style.display !== 'none') {
-        await loadUnreviewedQueue();
-      }
+      await loadUnreviewedQueue();
     } catch (e) {
       showToast('Error marking repayment: ' + e.message, 'danger');
     } finally {
@@ -2150,17 +2168,15 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
   dismissBtn.onclick = async () => {
     try {
       dismissBtn.disabled = true;
-      await fetch(`/api/v1/transactions/${txnId}/dismiss_repayment`, { method: 'POST' });
+      await api(`/transactions/${txnId}/dismiss_repayment`, undefined, 'POST');
       closeRepaymentDialog();
+      repaymentAnswered(txnId);
       showToast('Kept as standard personal transfer.', 'info');
       await loadRecentTransactions();
       await loadFullTransactions();
-      const revSec = document.getElementById('sectionReviewQueue');
-      if (revSec && revSec.style.display !== 'none') {
-        await loadUnreviewedQueue();
-      }
+      await loadUnreviewedQueue();
     } catch (e) {
-      closeRepaymentDialog();
+      showToast('Could not save your answer: ' + e.message, 'danger');
     } finally {
       dismissBtn.disabled = false;
     }
@@ -2178,15 +2194,37 @@ function closeRepaymentDialog(event) {
   currentRepaymentTxn = null;
 }
 
-function checkAndPromptRepayment(items) {
-  if (!items || items.length === 0) return;
-  const pendingRepay = items.find(t => t.is_repayment_candidate && !promptedRepayTxnIds.has(t.id));
-  if (pendingRepay) {
-    promptedRepayTxnIds.add(pendingRepay.id);
-    setTimeout(() => {
-      promptRepaymentModal(pendingRepay.id, pendingRepay.counterparty || pendingRepay.merchant_clean || 'Friend', pendingRepay.amount_inr);
-    }, 400);
-  }
+// The overview asks about the latest payment that looks like a repayment. "Not now" puts off
+// the ones waiting at that moment, so a payment that arrives later still shows
+const REPAYMENTS_LATER = 'passbook_repayments_later';
+
+function repaymentCandidates() {
+  const found = new Map(unreviewedCache.concat(recentTxnsCache).filter(t => t.is_repayment_candidate).map(t => [t.id, t]));
+  return [...found.values()].sort((a, b) => b.transacted_at_utc.localeCompare(a.transacted_at_utc));
+}
+
+function showRepaymentBanner() {
+  const later = JSON.parse(localStorage.getItem(REPAYMENTS_LATER) || '[]');
+  const waiting = repaymentCandidates().filter(t => !later.includes(t.id));
+  document.getElementById('repaymentBanner').hidden = waiting.length === 0;
+  if (!waiting.length) return;
+  const t = waiting[0];
+  const what = `${money(t.amount_inr)} ${t.transaction_type === 'credit' ? 'from' : 'to'} ${t.counterparty || t.merchant_clean || 'Unknown'}`;
+  document.getElementById('repaymentText').textContent = waiting.length === 1
+    ? `Is ${what} a repayment?` : `${waiting.length} payments may be repayments. The latest is ${what}.`;
+  document.getElementById('repaymentReview').onclick = () => promptRepaymentModal(t.id);
+}
+
+function putOffRepayments() {
+  localStorage.setItem(REPAYMENTS_LATER, JSON.stringify(repaymentCandidates().map(t => t.id)));
+  showRepaymentBanner();
+  document.getElementById('pageTitle').focus({ preventScroll: true }); // its button is gone
+}
+
+// The question goes at once, without waiting for the lists to load again
+function repaymentAnswered(txnId) {
+  recentTxnsCache.concat(unreviewedCache).forEach(t => { if (t.id === txnId) t.is_repayment_candidate = false; });
+  showRepaymentBanner();
 }
 
 // --- Development Debug Mode & Raw Message Inspector Functions ---
@@ -2231,6 +2269,7 @@ function updateDebugModeUI() {
   if (badge) {
     badge.textContent = active ? 'ON' : 'OFF';
   }
+  document.getElementById('moreDebugState').textContent = active ? 'ON' : 'OFF';
   if (banner) {
     banner.style.display = active ? 'flex' : 'none';
   }
@@ -2457,13 +2496,10 @@ async function toggleTagPopover(event, txnId) {
 
   // Populate existing tags list
   const listEl = document.getElementById('popoverTagList');
+  let noTags = 'No tags yet';
   if (!allTagsCache || allTagsCache.length === 0) {
-    try {
-      const res = await fetch('/api/v1/tags');
-      if (res.ok) allTagsCache = await res.json();
-    } catch (e) {
-      console.error(e);
-    }
+    await populateTagFilter();
+    if ([...failedLoads.values()].some(f => f.loader === populateTagFilter)) noTags = 'Could not load your tags.';
   }
 
   if (allTagsCache && allTagsCache.length > 0) {
@@ -2474,7 +2510,7 @@ async function toggleTagPopover(event, txnId) {
       </button>
     `).join('');
   } else {
-    listEl.innerHTML = `<span style="font-size:11px; color:var(--text-muted);">No tags yet</span>`;
+    listEl.innerHTML = `<span style="font-size:11px; color:var(--text-muted);">${noTags}</span>`;
   }
 
   const input = document.getElementById('popoverTagInput');
@@ -2508,9 +2544,12 @@ async function attachTagFromPopover(tagName) {
       loadFullTransactions();
       loadTripsAndTags();
       checkActiveTripBanner();
+    } else {
+      throw new Error(res.status);
     }
   } catch (err) {
     console.error('Failed to attach tag:', err);
+    showToast('Could not add that tag', 'danger');
   }
 }
 
@@ -2559,6 +2598,15 @@ function showToast(message, type = 'info', action = null) {
   const container = document.getElementById('toastContainer');
   if (!container) return;
 
+  // A failure stays until the next press, because one that fades can be missed and one that
+  // outlives a second try would be untrue. Only the latest shows, so they never pile up
+  const failed = type === 'danger' && !action;
+  if (failed) {
+    action = { label: 'Dismiss', onClick: () => {} };
+    container.querySelectorAll('.toast-danger').forEach(older => older.remove());
+    // Not the press that is still being handled
+    setTimeout(() => document.addEventListener('click', () => toast.remove(), { once: true, capture: true }), 0);
+  }
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
 
@@ -2586,7 +2634,7 @@ function showToast(message, type = 'info', action = null) {
   }
   container.appendChild(toast);
 
-  setTimeout(() => toast.remove(), action ? action.ms : 3200);
+  if (!failed) setTimeout(() => toast.remove(), action ? action.ms : 3200);
   return button;
 }
 
@@ -2615,7 +2663,7 @@ async function openEditDialog(txnId) {
   const inr = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(v);
   document.getElementById('editSub').textContent = `${t.is_split ? `${inr(ownAmount(t))} your share of ${inr(t.amount_inr)}` : inr(t.amount_inr)} ${credit ? 'received' : 'paid'} · ${t.issuer || 'Bank'}`;
 
-  const options = await (await fetch('/api/v1/categories/types')).json();
+  const options = await api('/categories/types');
   const types = options[credit ? 'received' : 'paid'];
   const option = (value, label) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
   const isType = types.some(entry => entry.value === current);
@@ -2629,7 +2677,7 @@ async function openEditDialog(txnId) {
   category.value = isType ? 'Uncategorized' : current;
 
   // Naming the person keeps their balance right; leaving it blank changes only this entry
-  const people = (await (await fetch('/api/v1/people')).json()).people;
+  const people = (await api('/people')).people;
   // "This is...": only worth asking where the bank gave a name
   // Rarely needed, so it waits behind a small button
   const toggle = document.getElementById('editIsToggle');
@@ -2640,7 +2688,7 @@ async function openEditDialog(txnId) {
       : t.person_kind ? `Looks like a ${t.person_kind}. Change or rename` : 'Not marked yet. Rename or mark as person or business');
   closePersonPanel();
   document.getElementById('editIsName').textContent = merchant;
-  editing.names = await (await fetch('/api/v1/names')).json();
+  editing.names = await api('/names');
   editing.personId = t.person_id;
   editing.personKind = t.person_kind;
   editing.kindGuessed = t.kind_guessed;
@@ -2655,7 +2703,7 @@ async function openEditDialog(txnId) {
   chooseRepay(null);
   closeRepayPanel();
   // Only money received can bring a payment back
-  const waiting = credit ? (await (await fetch('/api/v1/pass-through')).json()).items : [];
+  const waiting = credit ? (await api('/pass-through', undefined, 'POST')).items : [];
   document.getElementById('editPassList').innerHTML = waiting.map(i =>
     `<label class="edit-check"><input type="checkbox" value="${i.id}"> ${escapeHtml(i.note)} · ${money(i.left_inr)} from ${i.date}</label>`).join('') +
     '<p class="muted">Leave all unticked if the payment is older than these records.</p>';
@@ -2872,15 +2920,15 @@ document.addEventListener('click', event => {
     if (panel && !panel.hidden && !panel.parentElement.contains(event.target)) close();
   });
 });
+function closeOpenPanel() {
+  const open = PANELS.find(([panelId]) => document.getElementById(panelId)?.hidden === false);
+  if (!open) return false;
+  open[2]();
+  document.getElementById(open[1]).focus();
+  return true;
+}
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape') return;
-  PANELS.forEach(([panelId, buttonId, close]) => {
-    const panel = document.getElementById(panelId);
-    if (!panel || panel.hidden) return;
-    event.stopImmediatePropagation();
-    close();
-    document.getElementById(buttonId).focus();
-  });
+  if (event.key === 'Escape' && closeOpenPanel()) event.stopImmediatePropagation();
 }, true);
 
 function showEditCategory() {
@@ -2967,6 +3015,7 @@ async function saveEdit(event) {
 
 const DIALOG_CLOSERS = {
   confirmDialog: () => closeConfirmDialog(),
+  moreSheet: () => closeMore(),
   repaymentDialog: () => closeRepaymentDialog(),
   peopleDialog: () => closePeopleDialog(),
   debugRawModal: () => closeRawMessageDebug(),
@@ -2976,6 +3025,34 @@ const DIALOG_CLOSERS = {
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([type=hidden]), select, textarea';
 const dialogOpeners = new Map();
 
+// An open box is a step in the history, so the phone's Back button closes it and not the page.
+// One step serves however many are open; closing the last any other way takes the step out again
+let steppingOut = false;
+
+function closeBoxOnBack(e) {
+  const boxes = [...dialogOpeners.keys()];
+  const asked = !steppingOut;
+  steppingOut = false;
+  if (e.state?.box) {
+    if (!boxes.length) history.back(); // Forward, to a box that is gone
+    return;
+  }
+  // The browser may bring back a scroll position from before a reload; the page stays where it is
+  const { scrollX, scrollY } = window, page = addressSection();
+  if (!asked || boxes.length) requestAnimationFrame(() => {
+    if (addressSection() === page) window.scrollTo(scrollX, scrollY);
+  });
+  if (asked && boxes.length && !closeOpenPanel()) DIALOG_CLOSERS[boxes.pop()]();
+  if (boxes.length) history.pushState({ box: true }, '');
+}
+
+function leaveBoxStep() {
+  // Another box opened, a page took the step, or a box closed with this one is already leaving
+  if (dialogOpeners.size || !history.state?.box || steppingOut) return;
+  steppingOut = true;
+  history.back();
+}
+
 Object.keys(DIALOG_CLOSERS).forEach(id => {
   const dialog = document.getElementById(id);
   if (!dialog) return;
@@ -2983,11 +3060,13 @@ Object.keys(DIALOG_CLOSERS).forEach(id => {
     const open = dialog.style.display !== 'none';
     if (open && !dialogOpeners.has(id)) {
       dialogOpeners.set(id, document.activeElement);
+      if (!history.state?.box) history.pushState({ box: true }, '');
       // The card, not a button: a stray Enter must not confirm anything
       dialog.querySelector('[role=dialog]').focus();
     } else if (!open && dialogOpeners.has(id)) {
       const opener = dialogOpeners.get(id);
       dialogOpeners.delete(id);
+      setTimeout(leaveBoxStep, 0); // one box often makes way for another
       if (opener?.isConnected) opener.focus();
     }
   }).observe(dialog, { attributes: true, attributeFilter: ['style'] });

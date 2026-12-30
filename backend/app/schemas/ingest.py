@@ -1,9 +1,9 @@
 from typing import Optional, Literal
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, ValidationError, field_validator
 
 class LocationPayload(BaseModel):
     lat: float
-    lon: float
+    lon: float = Field(validation_alias=AliasChoices("lon", "lng"))  # installed phones send lng
     accuracy_m: Optional[float] = None
     fix_age_s: Optional[int] = None
 
@@ -19,6 +19,15 @@ class IngestPayload(BaseModel):
     ocr_confidence: Optional[float] = None
     app_version: Optional[str] = None
 
+    @field_validator("location", mode="wrap")
+    @classmethod
+    def _location_is_optional(cls, value, handler):
+        """A bad location is dropped: it must never cost the bank message it came with."""
+        try:
+            return handler(value)
+        except ValidationError:
+            return None
+
 class IngestResponse(BaseModel):
     status: Literal["stored", "duplicate", "ignored"]
     raw_id: Optional[int] = None
@@ -27,6 +36,8 @@ class IngestResponse(BaseModel):
     needs_review: bool = False
     is_split_candidate: bool = False
     is_repayment_candidate: bool = False
+    repayment_person_id: Optional[int] = None
+    repayment_person_name: Optional[str] = None
     counterparty: Optional[str] = None
     transaction_type: Optional[str] = None
     merchant: Optional[str] = None

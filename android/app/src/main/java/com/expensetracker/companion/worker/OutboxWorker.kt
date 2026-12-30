@@ -129,6 +129,8 @@ class OutboxWorker(
                                         val isSplitCandidate = respJson.get("is_split_candidate")?.asBoolean ?: false
                                         val isRepaymentCandidate = respJson.get("is_repayment_candidate")?.asBoolean ?: false
                                         val counterparty = respJson.get("counterparty")?.let { if (it.isJsonNull) null else it.asString }
+                                        val personId = respJson.get("repayment_person_id")?.let { if (it.isJsonNull) null else it.asInt }
+                                        val personName = respJson.get("repayment_person_name")?.let { if (it.isJsonNull) null else it.asString }
                                         val paidOut = respJson.get("transaction_type")?.let { !it.isJsonNull && it.asString == "debit" } ?: false
                                         val txnId = respJson.get("parsed_transaction_id")?.let { if (it.isJsonNull) -1 else it.asInt } ?: -1
                                         val merchant = respJson.get("merchant")?.let { if (it.isJsonNull) null else it.asString } ?: "Expense"
@@ -142,7 +144,9 @@ class OutboxWorker(
                                                 txnId = txnId,
                                                 counterparty = counterparty ?: merchant,
                                                 amountInr = amountInr,
-                                                paidOut = paidOut
+                                                paidOut = paidOut,
+                                                personId = personId,
+                                                personName = personName
                                             )
                                         } else {
                                             val shouldNotify = needsReview || isSplitCandidate
@@ -290,7 +294,9 @@ class OutboxWorker(
             txnId: Int,
             counterparty: String,
             amountInr: Double,
-            paidOut: Boolean = false
+            paidOut: Boolean = false,
+            personId: Int? = null,
+            personName: String? = null
         ) {
             val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -323,6 +329,7 @@ class OutboxWorker(
                     putExtra(CategoryActionReceiver.EXTRA_ACTION_TYPE, actionType)
                     putExtra(CategoryActionReceiver.EXTRA_AMOUNT_INR, amountInr)
                     putExtra(CategoryActionReceiver.EXTRA_NOTIFICATION_ID, txnId)
+                    if (personId != null) putExtra(CategoryActionReceiver.EXTRA_PERSON_ID, personId)
                 }
                 val pendingIntent = PendingIntent.getBroadcast(
                     context,
@@ -335,7 +342,12 @@ class OutboxWorker(
 
             val direction = if (paidOut) "to" else "from"
             val title = "${ReviewRules.rupees(amountInr)} $direction $counterparty"
-            val text = if (paidOut) "Paying back what you owe?" else "Is this someone paying you back?"
+            // Names whose balance changes: the bank's name may only share a first name with them
+            val text = when {
+                personName == null -> if (paidOut) "Paying back what you owe?" else "Is this someone paying you back?"
+                paidOut -> "Paying back what you owe $personName?"
+                else -> "Is this $personName paying you back?"
+            }
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_rupee)

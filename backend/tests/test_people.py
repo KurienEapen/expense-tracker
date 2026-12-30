@@ -145,3 +145,107 @@ def test_a_category_picked_by_hand_stops_the_repayment_question(client, db):
     assert asked()
     client.post(f"/api/v1/categories/{sent.id}/assign", json={"category": "Food & Dining"})
     assert not asked()
+
+
+def test_undoing_a_share_marked_paid_leaves_no_debt_behind(client, db):
+    from datetime import timedelta
+    bill, other = _txn(db, 1000), _txn(db, 600)
+    bill.transacted_at_utc = datetime.utcnow() - timedelta(days=2)
+    receipt = _txn(db, 500, "credit", "Asha Sample", "Uncategorized")
+    shares = lambda *names: {"my_share_inr": 0, "people": [
+        {"name": n, "amount_inr": a, "paid": True} for n, a in names]}
+    # Asha's payment is in the ledger; Ravi was only marked as paid
+    client.post(f"/api/v1/splits/{bill.id}", json=shares(("Asha Sample", 500), ("Ravi Sample", 500)))
+    client.post(f"/api/v1/splits/{other.id}", json=shares(("Ravi Sample", 300)))
+    db.refresh(receipt)
+    assert receipt.category == "Repayments"
+
+    for person in _people(client)["people"]:
+        share = next(e for e in person["entries"] if e["kind"] == "share" and e["txn_id"] == bill.id)
+        assert client.delete(f"/api/v1/people/entries/{share['id']}").status_code == 200
+    after = _people(client)
+    assert {p["name"]: p["balance_inr"] for p in after["people"]} == {"Asha Sample": 0, "Ravi Sample": 0}
+    # Ravi's other bill keeps both its share and its payment
+    ravi = next(p for p in after["people"] if p["name"] == "Ravi Sample")
+    assert sorted(e["kind"] for e in ravi["entries"]) == ["cash", "share"]
+    db.refresh(receipt)
+    assert receipt.category == "Uncategorized" and receipt.needs_review
+
+
+def test_undoing_a_share_of_an_older_bill_puts_back_the_carried_balance(client, db):
+    from datetime import timedelta
+    bill = _txn(db, 1000)
+    bill.transacted_at_utc = datetime.utcnow() - timedelta(days=10)
+    db.commit()
+    client.post("/api/v1/people/opening", json={"name": "Asha Sample", "amount_inr": 400})
+    client.post(f"/api/v1/splits/{bill.id}", json={
+        "my_share_inr": 700, "people": [{"name": "Asha Sample", "amount_inr": 300}]})
+    asha = _people(client)["people"][0]
+    assert asha["balance_inr"] == 400
+    share = next(e for e in asha["entries"] if e["kind"] == "share")
+    client.delete(f"/api/v1/people/entries/{share['id']}")
+    assert _people(client)["people"][0]["balance_inr"] == 400
+
+
+def test_removing_a_split_bill_also_releases_the_payment_linked_to_it(client, db):
+    from datetime import timedelta
+    bill = _txn(db, 1000)
+    bill.transacted_at_utc = datetime.utcnow() - timedelta(days=2)
+    receipt = _txn(db, 500, "credit", "Asha Sample", "Uncategorized")
+    client.post(f"/api/v1/splits/{bill.id}", json={
+        "my_share_inr": 500, "people": [{"name": "Asha Sample", "amount_inr": 500, "paid": True}]})
+    client.post(f"/api/v1/categories/{bill.id}/dismiss-non-transactional")
+    after = _people(client)
+    assert after["i_owe_inr"] == 0 and after["owed_to_me_inr"] == 0
+    db.refresh(receipt)
+    assert receipt.category == "Uncategorized" and receipt.needs_review
+
+
+def test_a_shared_first_name_needs_the_person_named_before_a_repayment_counts(client, db):
+    bill = _txn(db, 2000)
+    client.post(f"/api/v1/splits/{bill.id}", json={
+        "my_share_inr": 1000, "people": [{"name": "Priya Sample", "amount_inr": 1000}]})
+    priya = _people(client)["people"][0]
+    money = _txn(db, 700, "credit", "PRIYA OTHER", "Uncategorized")
+    owed = lambda: _people(client)["owed_to_me_inr"]
+
+    listed = client.get(f"/api/v1/transactions/{money.id}").json()
+    assert listed["is_repayment_candidate"] and listed["repayment_confirmed"] is False
+    assert (listed["repayment_person_id"], listed["repayment_person_name"]) == (priya["id"], "Priya Sample")
+
+    # One tap that never named her must not touch her balance or hide the receipt
+    refused = client.post(f"/api/v1/transactions/{money.id}/repayment")
+    assert refused.status_code == 409 and "Priya Sample" in refused.json()["detail"]
+    assert owed() == 1000
+    db.refresh(money)
+    assert money.category == "Uncategorized"
+
+    res = client.post(f"/api/v1/transactions/{money.id}/repayment", json={"person_id": priya["id"]})
+    assert res.status_code == 200 and res.json()["category"] == "Repayments"
+    assert owed() == 300
+    # A second tap changes nothing
+    client.post(f"/api/v1/transactions/{money.id}/repayment", json={"person_id": priya["id"]})
+    assert owed() == 300
+
+
+def test_an_exact_name_is_still_one_tap(client, db):
+    bill = _txn(db, 2000)
+    client.post(f"/api/v1/splits/{bill.id}", json={
+        "my_share_inr": 1000, "people": [{"name": "Priya Sample", "amount_inr": 1000}]})
+    money = _txn(db, 700, "credit", "PRIYA SAMPLE", "Uncategorized")
+    assert client.get(f"/api/v1/transactions/{money.id}").json()["repayment_confirmed"] is True
+    assert client.post(f"/api/v1/transactions/{money.id}/repayment").status_code == 200
+    assert _people(client)["owed_to_me_inr"] == 300
+
+
+def test_a_paid_share_prefers_the_receipt_with_the_full_name(client, db):
+    from datetime import timedelta
+    bill = _txn(db, 1000)
+    bill.transacted_at_utc = datetime.utcnow() - timedelta(days=3)
+    other = _txn(db, 500, "credit", "Priya Other", "Uncategorized")
+    other.transacted_at_utc = datetime.utcnow() - timedelta(days=1)
+    hers = _txn(db, 500, "credit", "Priya Sample", "Uncategorized")
+    client.post(f"/api/v1/splits/{bill.id}", json={
+        "my_share_inr": 500, "people": [{"name": "Priya Sample", "amount_inr": 500, "paid": True}]})
+    entries = _people(client)["people"][0]["entries"]
+    assert [e["txn_id"] for e in entries if e["kind"] == "payment"] == [hers.id]

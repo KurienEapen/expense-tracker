@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.passthrough import PassItem, PassReturn
 from app.models.transaction import Transaction
+from app.schemas.amounts import rupees
 from app.services import passthrough as svc
 from app.services.spend import IST
 
@@ -15,7 +16,7 @@ router = APIRouter()
 
 
 class Earlier(BaseModel):
-    amount_inr: float
+    amount_inr: rupees()
     note: str = ""
     day: Optional[date] = None
 
@@ -28,8 +29,9 @@ class WriteOff(BaseModel):
     category: str = "Other"
 
 
-@router.get("")
+@router.post("")
 def list_waiting(db: Session = Depends(get_db)):
+    """A POST because it brings the list up to date first: a link must not be able to."""
     rows = svc.waiting(db)
     return {
         "waiting_inr": sum(left for _, left in rows) / 100.0,
@@ -43,8 +45,6 @@ def list_waiting(db: Session = Depends(get_db)):
 
 @router.post("/earlier")
 def add_earlier(payload: Earlier, db: Session = Depends(get_db)):
-    if payload.amount_inr <= 0:
-        raise HTTPException(422, "The amount must be more than zero")
     when = datetime.combine(payload.day, datetime.min.time()) + timedelta(hours=12) - IST \
         if payload.day else datetime.utcnow()
     db.add(PassItem(amount_paise=int(round(payload.amount_inr * 100)),

@@ -205,3 +205,24 @@ def test_heartbeat_updates_device_and_records_event(client):
     data = response.json()
     assert data["status"] == "ok"
     assert "server_time_utc" in data
+
+def test_a_location_never_costs_a_bank_message(client, db):
+    from app.models.raw_message import RawMessage
+    now_ts = int(time.time())
+    # "lng" is what phones already installed send; the last two are unusable
+    for index, location in enumerate(({"lat": 12.5, "lng": 77.5}, {"lat": 12.5, "lon": 77.5}, {"lat": 12.5}, "nowhere")):
+        received_ms = now_ts * 1000 + index
+        body = f"Rs {index + 1}50.00 spent on HDFC Bank Card x1234 at SAMPLE CAFE on 29-12-2026."
+        raw_body = json.dumps({
+            "idempotency_key": compute_idempotency_key("HDFCBK", body, received_ms), "source": "sms",
+            "sender": "HDFCBK", "body": body, "received_at_ms": received_ms, "location": location}).encode()
+        response = client.post("/api/v1/ingest", content=raw_body, headers={
+            "X-Device-Id": settings.BOOTSTRAP_DEVICE_ID, "X-Timestamp": str(now_ts),
+            "X-Signature": calculate_hmac_signature(settings.BOOTSTRAP_DEVICE_SECRET, str(now_ts), raw_body),
+            "Content-Type": "application/json"})
+        assert response.status_code == 200, response.text
+        saved = db.get(RawMessage, response.json()["raw_id"]).location_json
+        if index < 2:
+            assert json.loads(saved)["lon"] == 77.5
+        else:
+            assert saved is None

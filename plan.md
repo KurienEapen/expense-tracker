@@ -245,7 +245,7 @@ erDiagram
    ```
 2. **Run Backend Server:**
    ```bash
-   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --app-dir backend
+   uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --app-dir backend
    ```
    - Web App UI: `http://localhost:8000/`
    - API Docs: `http://localhost:8000/docs`

@@ -2,6 +2,9 @@ from datetime import datetime
 from sqlalchemy import Column, Integer, String, Text, DateTime, Float, Boolean, BigInteger
 from app.core.database import Base
 
+# app_package of a row the user imported from a statement: it is not a message to be read again
+STATEMENT_ROW = "statement.import"
+
 class RawMessage(Base):
     __tablename__ = "raw_messages"
 

@@ -156,3 +156,30 @@ def test_trip_date_range_auto_tagging(client, db):
     from app.services.tag_service import auto_tag_transaction
     auto_tag_transaction(db, new_txn)
     assert not any(t.name == "Goa Trip" for t in new_txn.tags)
+
+
+def test_trip_covers_the_days_picked_in_india_and_saving_again_does_not_move_it(client, db):
+    def bill(when_utc):
+        txn = Transaction(source="sms", issuer="HDFC", card_type="account", transaction_type="debit",
+                          amount_paise=10000, currency="INR", merchant_clean="Sample Cafe", merchant_raw="Sample Cafe",
+                          category="Food & Dining", transacted_at_utc=when_utc, status="settled")
+        db.add(txn)
+        db.commit()
+        return txn
+
+    evening_before = bill(datetime(2026, 12, 9, 15, 0))  # 9 Dec, 8:30 pm in India
+    first_minutes = bill(datetime(2026, 12, 9, 18, 35))  # 10 Dec, 12:05 am
+    last_night = bill(datetime(2026, 12, 12, 17, 0))     # 12 Dec, 10:30 pm
+    day_after = bill(datetime(2026, 12, 12, 18, 35))     # 13 Dec, 12:05 am
+
+    # As the website sends it, and as an old open page still would (in UTC)
+    for name, start, end in (("Goa", "2026-12-10T00:00:00", "2026-12-12T23:59:59"),
+                             ("Goa old page", "2026-12-09T18:30:00.000Z", "2026-12-12T18:29:59.000Z")):
+        body = {"name": name, "start_date": start, "end_date": end, "reapply_date_range": True}
+        trip = client.post("/api/v1/tags", json=body).json()
+        for _ in range(2):
+            assert (trip["start_date"], trip["end_date"]) == ("2026-12-10T00:00:00", "2026-12-12T23:59:59")
+            trip = client.put(f"/api/v1/tags/{trip['id']}", json=body).json()
+        tagged = {t.id for t in (evening_before, first_minutes, last_night, day_after)
+                  if name in client.get(f"/api/v1/transactions/{t.id}").json()["tags"]}
+        assert tagged == {first_minutes.id, last_night.id}
