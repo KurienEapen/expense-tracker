@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, List
 from fastapi import APIRouter, Depends, status, Query
 from sqlalchemy.orm import Session
@@ -13,6 +13,8 @@ from app.schemas.ingest import IngestPayload, IngestResponse
 from app.core.security import compute_idempotency_key
 from app.core.config import settings
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES, is_bank_credit
+from app.parser.normalizer import extract_counterparty, is_self_account_transfer
+from app.services.people import open_person_for, should_ask_split
 from app.parser.dedup import find_recapture
 from app.parser.reparse import reparse_raw_message
 
@@ -85,33 +87,23 @@ def ingest_message(
             message=f"Stored, and merged into existing transaction #{txn.id}"
         )
 
-    # Calculate whether this expense is an eligible candidate for group split
-    is_split_candidate = False
-    if txn and txn.transaction_type == "debit" and txn.amount_paise:
-        amt_inr = txn.amount_paise / 100.0
-        cat_lower = (txn.category or "").lower()
-        non_splittable = ['transfer', 'rewards & cashback', 'loan', 'card bill', 'investment', 'cash']
-        if not any(k in cat_lower for k in non_splittable):
-            if any(k in cat_lower for k in ['food', 'dining', 'restaurant', 'cafe']) and amt_inr >= 350:
-                is_split_candidate = True
-            elif any(k in cat_lower for k in ['travel', 'entertainment', 'movie', 'hotel']) and amt_inr >= 500:
-                is_split_candidate = True
-            elif any(k in cat_lower for k in ['grocery', 'shopping']) and amt_inr >= 1000:
-                is_split_candidate = True
-            elif amt_inr >= 500:
-                is_split_candidate = True
-    
-    # Calculate whether this inbound transfer is an eligible candidate for repayment
+    # A recent payment of ₹350 or more stays "pending" until the user says who shared it
+    is_split_candidate = bool(txn) and should_ask_split(db, txn)
+    if is_split_candidate and txn.split_state is None \
+            and txn.transacted_at_utc >= datetime.utcnow() - timedelta(days=3):
+        txn.split_state = "pending"
+        db.commit()
+
+    # Money moving to or from someone who has an open balance may settle it
     is_repayment_candidate = False
     counterparty = None
-    if txn and txn.category not in NON_SPEND_CATEGORIES and not is_bank_credit(raw_message.body, txn.transaction_type) and (
-            txn.transaction_type == "credit" or (txn.category and "transfer" in txn.category.lower())):
-        from app.parser.normalizer import extract_counterparty, is_self_account_transfer
+    if txn and txn.category not in NON_SPEND_CATEGORIES and not is_bank_credit(raw_message.body, txn.transaction_type):
         cp = extract_counterparty(raw_message.body) or txn.merchant_clean
-        if cp and not is_self_account_transfer(cp, raw_message.body):
+        if cp and not is_self_account_transfer(cp, raw_message.body) and open_person_for(db, txn, cp):
             is_repayment_candidate = True
+            is_split_candidate = False
             counterparty = cp
-            txn.needs_review = True
+            txn.split_state = None
             if not txn.merchant_clean:
                 txn.merchant_clean = cp
             db.commit()
@@ -133,6 +125,7 @@ def ingest_message(
         is_split_candidate=is_split_candidate,
         is_repayment_candidate=is_repayment_candidate,
         counterparty=counterparty,
+        transaction_type=txn.transaction_type if txn else None,
         merchant=txn.merchant_clean if txn else None,
         amount_inr=(txn.amount_paise / 100.0) if txn else None,
         category=txn.category if txn else None,

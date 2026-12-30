@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Dict, Optional
 from sqlalchemy import func
@@ -7,11 +8,15 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.categorizer.engine import categorize_transaction
 from app.categorizer.money_movement import classify_movement, is_bank_credit
+from app.categorizer.types import DIVIDENDS, MEAL_WALLET
 
 def apply_categorization_to_transaction(db: Session, txn: Transaction) -> bool:
     """
     Applies categorizer to a single transaction.
     """
+    if txn.review_source == "account_rule":
+        return True
+
     if txn.review_source in (None, "auto"):
         learned = txn.merchant_clean and db.query(MerchantRule).filter(
             MerchantRule.pattern == txn.merchant_clean.strip().lower()).first()
@@ -25,9 +30,21 @@ def apply_categorization_to_transaction(db: Session, txn: Transaction) -> bool:
             txn.reviewed_at_utc = datetime.utcnow()
             return True
 
-    if txn.review_source in (None, "auto") and txn.raw_message and is_bank_credit(
-            txn.raw_message.body, txn.transaction_type):
-        txn.category = "Transfers"
+    body = txn.raw_message.body if txn.raw_message else ""
+    meal = txn.transaction_type == "credit" and "meal wallet" in body.lower() and "credited" in body.lower()
+    if txn.review_source in (None, "auto") and (meal or is_bank_credit(body, txn.transaction_type)):
+        txn.category = MEAL_WALLET if meal else DIVIDENDS
+        txn.needs_review = False
+        txn.review_source = "auto"
+        txn.reviewed_at_utc = datetime.utcnow()
+        return True
+
+    from app.services.people import business_category  # here, to avoid an import loop
+    # A business the user gave a category covers all of its bank spellings
+    chosen = (txn.review_source in (None, "auto") and txn.transaction_type == "debit"
+              and business_category(db, txn.merchant_clean))
+    if chosen:
+        txn.category = chosen
         txn.needs_review = False
         txn.review_source = "auto"
         txn.reviewed_at_utc = datetime.utcnow()
@@ -141,14 +158,17 @@ def same_merchant_entries(db: Session, txn: Transaction) -> list:
 
 
 def assign_category(db: Session, txn: Transaction, category: str,
-                    apply_to_others: bool, remember: bool) -> list:
+                    apply_to_others: bool, remember: bool, other_ids: Optional[list] = None) -> list:
     """
     Sets the category picked by hand. Unlike learn_and_categorize, nothing else changes
     unless asked for. Returns every entry that changed.
     """
     category = normalize_category_name(category)
     others = same_merchant_entries(db, txn)
-    changed = [txn] + (others if apply_to_others else [])
+    if other_ids is not None:
+        changed = [txn] + [t for t in others if t.id in other_ids]
+    else:
+        changed = [txn] + (others if apply_to_others else [])
     for entry in changed:
         entry.category = category
         entry.needs_review = category == "Uncategorized"
@@ -162,8 +182,41 @@ def assign_category(db: Session, txn: Transaction, category: str,
             rule.category = category
         else:
             db.add(MerchantRule(pattern=name, category=category, is_user_defined=True, confidence=1.0))
+    elif category != "Uncategorized":
+        db.flush()
+        _learn_shop(db, txn, category)
     db.commit()
     return changed
+
+
+_SHOP_WORDS = re.compile(
+    r"\b(traders?|stores?|mart|hotel|restaurant|cafe|bakery|bakes|foods?|supermarket|hypermarket|medicals?|"
+    r"pharmacy|textiles?|agencies|enterprises|ltd|limited|pvt|fuels?|petroleum|petrol|studio|salon|cinemas?)\b", re.I)
+_PERSON_TITLE = re.compile(r"^\s*(mr|mrs|ms|dr)\.?\s", re.I)
+
+
+def _learn_shop(db: Session, txn: Transaction, category: str) -> None:
+    """
+    A shop given the same category twice is remembered. People are not: one person can be
+    paid for different things. A card payment or a business word marks a shop.
+    """
+    name = (txn.merchant_clean or "").strip().lower()
+    if name in ("", "transaction") or txn.transaction_type != "debit" or _PERSON_TITLE.match(name):
+        return
+    if txn.card_type not in ("credit", "prepaid", "debit") and not _SHOP_WORDS.search(name):
+        return
+    from app.services.people import person_for_spelling  # here, to avoid an import loop
+    holder = person_for_spelling(db, name)
+    if holder and holder.kind == "person" and not holder.guessed:
+        return
+    picked = {row.category for row in same_merchant_entries(db, txn) if row.review_source == "user"}
+    if picked != {category}:
+        return
+    rule = db.query(MerchantRule).filter(MerchantRule.pattern == name).first()
+    if rule:
+        rule.category = category
+    else:
+        db.add(MerchantRule(pattern=name, category=category, is_user_defined=True, confidence=1.0))
 
 
 def suggested_category(db: Session, txn: Transaction) -> Optional[str]:

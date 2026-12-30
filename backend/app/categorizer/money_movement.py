@@ -19,7 +19,11 @@ SELF_TRANSFER = "Self Transfer"
 CARD_BILL = "Card Bill Payment"
 INVESTMENT = "Investment"
 CASH = "Cash Withdrawal"
-NON_SPEND_CATEGORIES = [SELF_TRANSFER, CARD_BILL, INVESTMENT, CASH]
+# Other people's money paid into a shared account: neither income nor spending
+POT_CONTRIBUTION = "Shared Contribution"
+# Money paid out that comes back, not necessarily from the same person
+PASS_THROUGH = "Pass-through"
+NON_SPEND_CATEGORIES = [SELF_TRANSFER, CARD_BILL, INVESTMENT, CASH, POT_CONTRIBUTION, PASS_THROUGH]
 
 _CASH = re.compile(r"CASH\s*WDL|ATM\s*WDL|\bcash\s+withdraw", re.I)
 _CARD_BILL_DEBIT = re.compile(r"\bCRED\s+credited\b|\bcredit\s+card\s+(?:bill\s+)?payment\b", re.I)

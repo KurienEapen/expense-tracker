@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
+from app.models.people import BalanceEntry
 from app.models.transaction import Transaction
 from app.models.raw_message import RawMessage
 from app.models.ignore_rule import IgnoreRule
@@ -15,6 +16,10 @@ def dismiss_as_non_transactional(db: Session, txn_id: int) -> Optional[Transacti
     if not txn:
         return None
     txn.status = "ignored"
+    # Nobody owes anything on an entry that does not count
+    for entry in db.query(BalanceEntry).filter(BalanceEntry.txn_id == txn.id):
+        db.delete(entry)
+    txn.split_state = None
     txn.needs_review = False
     txn.category = "Non-Expense"
     txn.review_source = "user_dismissed"

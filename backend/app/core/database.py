@@ -46,6 +46,8 @@ def migrate_sqlite_schema(bind_engine: Engine):
                     conn.execute(text("ALTER TABLE transactions ADD COLUMN reimbursable_paise BIGINT NOT NULL DEFAULT 0"))
                 if "split_ratio_label" not in columns:
                     conn.execute(text("ALTER TABLE transactions ADD COLUMN split_ratio_label VARCHAR(32)"))
+                if "split_state" not in columns:
+                    conn.execute(text("ALTER TABLE transactions ADD COLUMN split_state VARCHAR(16)"))
                 if "location_lat" not in columns:
                     conn.execute(text("ALTER TABLE transactions ADD COLUMN location_lat FLOAT"))
                 if "location_lng" not in columns:
@@ -54,6 +56,16 @@ def migrate_sqlite_schema(bind_engine: Engine):
                     conn.execute(text("ALTER TABLE transactions ADD COLUMN location_name VARCHAR(256)"))
                 if "location_address" not in columns:
                     conn.execute(text("ALTER TABLE transactions ADD COLUMN location_address VARCHAR(512)"))
+                conn.commit()
+
+            people_columns = [row[1] for row in conn.execute(text("PRAGMA table_info(people)")).fetchall()]
+            if people_columns and "kind" not in people_columns:
+                conn.execute(text("ALTER TABLE people ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT 'person'"))
+                conn.execute(text("ALTER TABLE people ADD COLUMN default_category VARCHAR(64)"))
+                conn.commit()
+
+            if people_columns and "guessed" not in people_columns:
+                conn.execute(text("ALTER TABLE people ADD COLUMN guessed BOOLEAN NOT NULL DEFAULT 0"))
                 conn.commit()
 
             raw_columns = [row[1] for row in conn.execute(text("PRAGMA table_info(raw_messages)")).fetchall()]

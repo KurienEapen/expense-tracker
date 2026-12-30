@@ -261,7 +261,7 @@ document.addEventListener('DOMContentLoaded', () => {
 function handleHashRouting() {
   const [rawHash, query] = (window.location.hash || '#dashboard').replace('#', '').trim().split('?');
   if (rawHash === 'transactions' && query) readDatesFromHash(query);
-  const validSections = ['dashboard', 'transactions', 'review', 'budgets', 'analytics', 'upload', 'tags'];
+  const validSections = ['dashboard', 'transactions', 'review', 'budgets', 'analytics', 'upload', 'tags', 'people', 'names'];
   const targetSection = validSections.includes(rawHash) ? rawHash : 'dashboard';
   showSection(targetSection);
 }
@@ -283,7 +283,7 @@ function debounceSearch() {
 }
 
 function showSection(sectionId) {
-  const sections = ['sectionDashboard', 'sectionTransactions', 'sectionReview', 'sectionBudgets', 'sectionAnalytics', 'sectionTags', 'sectionUpload'];
+  const sections = ['sectionDashboard', 'sectionTransactions', 'sectionReview', 'sectionBudgets', 'sectionAnalytics', 'sectionTags', 'sectionUpload', 'sectionPeople', 'sectionNames'];
   const titleMap = {
     'dashboard': 'Overview',
     'transactions': 'Transactions',
@@ -291,7 +291,9 @@ function showSection(sectionId) {
     'budgets': 'Budgets & rules',
     'review': 'Review',
     'upload': 'Import',
-    'tags': 'Trips & tags'
+    'tags': 'Trips & tags',
+    'people': 'Owed',
+    'names': 'Names'
   };
 
   document.getElementById('pageTitle').textContent = titleMap[sectionId] || 'Overview';
@@ -328,8 +330,13 @@ function showSection(sectionId) {
   } else if (sectionId === 'budgets') {
     loadBudgets();
     loadMerchantRules();
+    loadPots();
   } else if (sectionId === 'analytics') {
     loadAnalyticsTrends();
+  } else if (sectionId === 'people') {
+    loadPeople();
+  } else if (sectionId === 'names') {
+    loadNames();
   }
 }
 
@@ -452,10 +459,13 @@ function renderIssuerBreakdown(items) {
 
 // From an overview figure to the entries behind it: same period, only that filter
 function openTransactions({ category = '', issuer = '' }) {
+  document.getElementById('kindFilter').value = '';
+  document.getElementById('categoryFilter').disabled = false;
   const select = document.getElementById('categoryFilter');
   if (category && ![...select.options].some(o => o.value === category)) select.add(new Option(category, category));
   select.value = category;
   document.getElementById('issuerFilter').value = issuer;
+  document.getElementById('payeeFilter').value = '';
   document.getElementById('tagFilter').value = '';
   document.getElementById('searchInput').value = '';
   const [from, to] = periodRange();
@@ -498,20 +508,75 @@ async function loadRecentTransactions() {
 }
 
 let txRequest = 0;
+// Newest first until a column heading is picked
+let txSort = { key: 'date', order: 'desc' };
+
+function sortTransactions(key) {
+  // A second click reverses; names start A to Z, dates and amounts start with the largest
+  const first = key === 'date' || key === 'amount' ? 'desc' : 'asc';
+  txSort = { key, order: txSort.key === key ? (txSort.order === 'asc' ? 'desc' : 'asc') : first };
+  showSortState();
+  loadFullTransactions();
+}
+
+function showSortState() {
+  document.querySelectorAll('th[data-sort]').forEach(th => {
+    const active = th.dataset.sort === txSort.key;
+    if (active) th.setAttribute('aria-sort', txSort.order === 'asc' ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+    th.querySelector('.sort-mark').textContent = active ? (txSort.order === 'asc' ? '↑' : '↓') : '↕';
+  });
+}
+
+const FILTER_IDS = { search: 'searchInput', issuer: 'issuerFilter', kind: 'kindFilter', category: 'categoryFilter', payee: 'payeeFilter', tag: 'tagFilter' };
+
+// The dates plus whatever is set, ready for the list and the totals alike
+function txFilters() {
+  const [from, to] = txDateRange();
+  const values = Object.entries(FILTER_IDS).map(([name, id]) => [name, document.getElementById(id).value]);
+  return new URLSearchParams([['from', from], ['to', to], ...values].filter(([, v]) => v));
+}
+
+// A filter that is on gets a coloured border, and the way to clear them appears
+function showActiveFilters() {
+  const active = Object.values(FILTER_IDS).map(id => document.getElementById(id));
+  active.forEach(el => el.classList.toggle('filter-on', Boolean(el.value)));
+  document.getElementById('clearFilters').hidden = !active.some(el => el.value);
+}
+
+// Dates stay as they are
+async function clearFilters() {
+  Object.values(FILTER_IDS).forEach(id => { document.getElementById(id).value = ''; });
+  await updateCategoryFilter();
+  loadFullTransactions();
+}
+
+// Only offer categories that the chosen type can have
+let typeOptions = null;
+
+async function updateCategoryFilter() {
+  const kind = document.getElementById('kindFilter').value;
+  const select = document.getElementById('categoryFilter');
+  const current = select.value;
+  select.disabled = Boolean(kind) && kind !== 'spending' && kind !== 'income';
+  typeOptions = typeOptions || await (await fetch('/api/v1/categories/types')).json();
+  const names = kind === 'spending' ? typeOptions.spending
+    : kind === 'income' ? typeOptions.income : categoryList;
+  const list = select.disabled ? [] : [...new Set(['Uncategorized', ...names])];
+  select.innerHTML = '<option value="">All categories</option>' +
+    list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  select.value = list.includes(current) ? current : '';
+  showActiveFilters();
+}
+
 async function loadFullTransactions(append = false) {
   const request = ++txRequest;
-  const search = document.getElementById('searchInput').value;
-  const category = document.getElementById('categoryFilter').value;
-  const issuerSelect = document.getElementById('issuerFilter');
-  const issuer = issuerSelect ? issuerSelect.value : '';
-  const tagSelect = document.getElementById('tagFilter');
-  const tag = tagSelect ? tagSelect.value : '';
-
   const offset = append === true ? allTxnsCache.length : 0;
   const pageSize = 100;
-  const [from, to] = txDateRange();
-  const filters = new URLSearchParams(Object.entries({ from, to, search, category, issuer, tag }).filter(([, v]) => v));
-  const url = `/api/v1/transactions?limit=${pageSize}&offset=${offset}&${filters}`;
+  const filters = txFilters();
+  showActiveFilters();
+  const url = `/api/v1/transactions?limit=${pageSize}&offset=${offset}&sort=${txSort.key}&order=${txSort.order}&${filters}`;
+  showSortState();
   if (append !== true) loadTotals(filters, request);
 
   try {
@@ -560,6 +625,43 @@ async function loadTotals(filters, request) {
   }
 }
 
+// What the entry cost the user: their share of a split bill, otherwise the whole amount
+function ownAmount(t) {
+  return t.is_split && t.my_share_inr !== null && t.my_share_inr !== undefined ? t.my_share_inr : t.amount_inr;
+}
+
+// The share leads, so rows add up to the totals; the full bill stays visible for checking against the bank
+function amountHtml(t) {
+  const money = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(v);
+  const sign = t.transaction_type === 'credit' ? '+' : '';
+  if (ownAmount(t) === t.amount_inr && !t.is_split) return sign + money(t.amount_inr);
+  const full = money(t.amount_inr).replace(/\.00$/, '');
+  if (t.split_ratio_label === 'came back in part') {
+    return `${money(ownAmount(t))}<span class="split-note">of ${full}, rest came back</span>`;
+  }
+  return `${money(ownAmount(t))}<button type="button" class="split-note" onclick="openSplitDialog(${t.id})" aria-label="Your share ${money(ownAmount(t))} of ${full}. View split">Split · of ${full}</button>`;
+}
+
+// The chosen name of a person leads; the bank's name stays underneath for checking
+// Two different shapes, so the difference doesn't rest on colour; unmarked names get neither
+const KIND_ICONS = {
+  business: ['Business', '<path d="M3 9l1.5-5h15L21 9M3 9h18M3 9a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0M5 11v9h14v-9M10 20v-5h4v5"/>'],
+  person: ['Person', '<path d="M12 11a4 4 0 100-8 4 4 0 000 8M5 21v-1a6 6 0 016-6h2a6 6 0 016 6v1"/>']
+};
+
+function kindIcon(kind) {
+  if (!KIND_ICONS[kind]) return '';
+  const [label, path] = KIND_ICONS[kind];
+  return `<span class="kind-icon ${kind}" title="${label}"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">${path}</svg><span class="sr-only">${label}: </span></span>`;
+}
+
+function nameHtml(t, merchant) {
+  // A guessed kind has the icon but keeps the bank's name
+  if (!t.person_name) return kindIcon(t.person_kind) + escapeHtml(merchant);
+  const same = t.person_name.toLowerCase() === merchant.toLowerCase();
+  return `${kindIcon(t.person_kind)}${escapeHtml(t.person_name)}${same ? '' : `<small class="bank-name">${escapeHtml(merchant)}</small>`}`;
+}
+
 function renderTransactionRow(t, showAction) {
   const merchant = t.merchant_clean || t.merchant_raw || 'Transaction';
   const totalAmountFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr);
@@ -574,7 +676,7 @@ function renderTransactionRow(t, showAction) {
   const nonSplittable = ['Transfers & Payments', 'Transfers', 'Transfer', 'Rewards & Cashback', 'Loans', 'Loan'];
   const isCredit = t.transaction_type === 'credit';
   const isEligibleCategory = !nonSplittable.includes(categoryStr);
-  const isSplittable = !isCredit && isEligibleCategory && (t.amount_inr > 0);
+  const isSplittable = !isCredit && isEligibleCategory && (t.amount_inr > 0) && t.issuer !== 'No bank message';
 
   // Smart Heuristic Classifier for high-likelihood split candidate expenses
   const amt = t.amount_inr || 0;
@@ -590,24 +692,8 @@ function renderTransactionRow(t, showAction) {
   }
 
   let splitBadgeHtml = '';
-  if (t.is_split) {
-    const myShareFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.my_share_inr);
-    const recFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.reimbursable_inr);
-    splitBadgeHtml = `
-      <div style="font-size:11px; color:var(--accent-primary); margin-top:3px; display:inline-flex; align-items:center; gap:6px; background:var(--accent-soft); padding:2px 8px; border-radius:4px; ">
-        <span style="display:inline-flex; align-items:center; gap:4px;">${SVG_ICONS.split} Split (${escapeHtml(t.split_ratio_label)}): My Share ${myShareFormatted} • Owed ${recFormatted}</span>
-        <button onclick="unsplitTransaction(${t.id})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:11px; font-weight:600; padding:0 2px;" title="Cancel Split">✕</button>
-      </div>
-    `;
-  } else if (isSplittable) {
-    splitBadgeHtml = `
-      <div id="splitChips_${t.id}" style="display:none; align-items:center; gap:3px; margin-top:3px;">
-        <span style="font-size:10px; font-weight:600; color:var(--text-muted); letter-spacing:0.03em;">SPLIT:</span>
-        <button onclick="splitTransactionPreset(${t.id}, '1/2', ${t.amount_inr})" class="btn-icon" style="height:18px; padding:0 5px; font-size:10px; border-radius:3px;" title="Split 50/50">½</button>
-        <button onclick="splitTransactionPreset(${t.id}, '1/3', ${t.amount_inr})" class="btn-icon" style="height:18px; padding:0 5px; font-size:10px; border-radius:3px;" title="Split 1/3">⅓</button>
-        <button onclick="promptCustomSplit(${t.id}, ${t.amount_inr})" class="btn-icon" style="height:18px; padding:0 5px; font-size:10px; border-radius:3px;" title="Custom Share">✎</button>
-      </div>
-    `;
+  if (t.split_state === 'pending' && !t.is_split) {
+    splitBadgeHtml = `<button type="button" class="chip split-pending" onclick="openSplitDialog(${t.id})">Shared? Add split</button>`;
   }
 
   let repaymentBadgeHtml = '';
@@ -615,13 +701,13 @@ function renderTransactionRow(t, showAction) {
     const cp = t.counterparty || merchant;
     repaymentBadgeHtml = `
       <div style="margin-top:4px;">
-        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:var(--accent-soft); color:var(--accent-primary); border:1px solid var(--border-strong); border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" title="Mark as Repayment from ${escapeHtml(cp)}">
-          Repayment from ${escapeHtml(cp)}?
+        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:var(--accent-soft); color:var(--accent-primary); border:1px solid var(--border-strong); border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" title="Mark as repayment">
+          Repayment ${isCredit ? 'from' : 'to'} ${escapeHtml(cp)}?
         </button>
       </div>
     `;
   } else if (categoryStr.toLowerCase() === 'repayments' || categoryStr.toLowerCase() === 'repayment') {
-    const cp = t.counterparty || merchant;
+    const cp = t.person_name || t.counterparty || merchant;
     repaymentBadgeHtml = `
       <div style="font-size:11px; color:var(--accent-primary); margin-top:3px;">
         Repayment (${escapeHtml(cp)})
@@ -655,7 +741,7 @@ function renderTransactionRow(t, showAction) {
     actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border-strong); background:var(--accent-soft); color:var(--accent-primary); cursor:pointer;" onclick="promptRepaymentModal(${t.id})" title="Mark as Repayment">₹</button>`;
   }
   if (isSplittable && !t.is_split) {
-    actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:none; cursor:pointer;" onclick="toggleTxnSplitControls(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`;
+    actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; border-radius:4px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:none; cursor:pointer;" onclick="openSplitDialog(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`;
   }
   if (showAction) {
     actionButtonsHtml += `<button class="btn-icon-only" style="width:28px; height:28px; margin-left:4px;" onclick="dismissTxnDirect(${t.id})" title="Dismiss as Non-Expense"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>`;
@@ -678,7 +764,7 @@ function renderTransactionRow(t, showAction) {
   return `
     <tr>
       <td class="merchant-cell">
-        ${escapeHtml(merchant)}
+        ${nameHtml(t, merchant)}
         ${locationBadgeHtml}
         ${splitBadgeHtml}
         ${repaymentBadgeHtml}
@@ -688,7 +774,7 @@ function renderTransactionRow(t, showAction) {
       <td>${categoryControl(t)}</td>
       <td>${escapeHtml(issuerStr)}</td>
       <td class="nowrap">${dateFormatted}</td>
-      <td class="amount-text num${isCredit ? ' credit' : ''}">${isCredit ? '+' : ''}${totalAmountFormatted}</td>
+      <td class="amount-text num${isCredit ? ' credit' : ''}">${amountHtml(t)}</td>
       <td class="actions">${actionButtonsHtml}</td>
     </tr>
   `;
@@ -708,31 +794,15 @@ function renderMobileTransactionCard(t) {
   const nonSplittable = ['Transfers & Payments', 'Transfers', 'Transfer', 'Rewards & Cashback', 'Loans', 'Loan'];
   const isCredit = t.transaction_type === 'credit';
   const isEligibleCategory = !nonSplittable.includes(categoryStr);
-  const isSplittable = !isCredit && isEligibleCategory && (t.amount_inr > 0);
+  const isSplittable = !isCredit && isEligibleCategory && (t.amount_inr > 0) && t.issuer !== 'No bank message';
 
   let splitControlsHtml = '';
-  if (t.is_split) {
-    const myShareFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.my_share_inr);
-    const recFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.reimbursable_inr);
-    splitControlsHtml = `
-      <div style="font-size:11px; color:var(--accent-primary); margin-top:6px; display:flex; justify-content:space-between; align-items:center; background:var(--accent-soft); padding:4px 8px; border-radius:var(--radius-sm); ">
-        <span style="display:inline-flex; align-items:center; gap:4px;">${SVG_ICONS.split} Split: My Share ${myShareFormatted} | Owed ${recFormatted}</span>
-        <button onclick="unsplitTransaction(${t.id})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:11px; font-weight:600;">✕ Unsplit</button>
-      </div>
-    `;
-  } else if (isSplittable) {
-    splitControlsHtml = `
-      <div id="splitChips_mob_${t.id}" style="display:none; align-items:center; gap:6px; margin-top:6px;">
-        <span style="font-size:11px; color:var(--text-muted);">Split:</span>
-        <button onclick="splitTransactionPreset(${t.id}, '1/2', ${t.amount_inr})" class="chip" style="min-height:22px; padding:2px 8px; font-size:10px;">½ Split</button>
-        <button onclick="splitTransactionPreset(${t.id}, '1/3', ${t.amount_inr})" class="chip" style="min-height:22px; padding:2px 8px; font-size:10px;">⅓ Split</button>
-        <button onclick="promptCustomSplit(${t.id}, ${t.amount_inr})" class="chip" style="min-height:22px; padding:2px 8px; font-size:10px;">Custom Share</button>
-      </div>
-    `;
+  if (t.split_state === 'pending' && !t.is_split) {
+    splitControlsHtml = `<button type="button" class="chip split-pending" onclick="openSplitDialog(${t.id})">Shared? Add split</button>`;
   }
 
   const mobScissorBtn = (isSplittable && !t.is_split)
-    ? `<button type="button" class="btn-icon mob-split" aria-label="Split expense" onclick="toggleTxnSplitControls(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`
+    ? `<button type="button" class="btn-icon mob-split" aria-label="Split expense" onclick="openSplitDialog(${t.id})" title="Split Expense">${SVG_ICONS.split}</button>`
     : '';
 
   let mobTagsHtml = '<div class="mob-tags">';
@@ -760,13 +830,13 @@ function renderMobileTransactionCard(t) {
     const cp = t.counterparty || merchant;
     mobRepaymentBadgeHtml = `
       <div style="margin-top:4px;">
-        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:var(--accent-soft); color:var(--accent-primary); border:1px solid var(--border-strong); border-radius:4px; cursor:pointer;" title="Mark as Repayment from ${escapeHtml(cp)}">
-          Repayment from ${escapeHtml(cp)}?
+        <button onclick="promptRepaymentModal(${t.id})" class="btn-icon" style="height:22px; padding:0 8px; font-size:11px; font-weight:600; background:var(--accent-soft); color:var(--accent-primary); border:1px solid var(--border-strong); border-radius:4px; cursor:pointer;" title="Mark as repayment">
+          Repayment ${isCredit ? 'from' : 'to'} ${escapeHtml(cp)}?
         </button>
       </div>
     `;
   } else if (categoryStr.toLowerCase() === 'repayments' || categoryStr.toLowerCase() === 'repayment') {
-    const cp = t.counterparty || merchant;
+    const cp = t.person_name || t.counterparty || merchant;
     mobRepaymentBadgeHtml = `
       <div style="font-size:11px; color:var(--accent-primary); margin-top:3px;">
         Repayment (${escapeHtml(cp)})
@@ -792,11 +862,11 @@ function renderMobileTransactionCard(t) {
     <div class="mobile-txn-card">
       <div class="mobile-txn-top">
         <span class="mobile-txn-merchant">
-          ${escapeHtml(merchant)}
+          ${nameHtml(t, merchant)}
           ${locationBadgeHtml}
           ${mobRepaymentBadgeHtml}
         </span>
-        <span class="mobile-txn-amount${isCredit ? ' credit' : ''}">${isCredit ? '+' : ''}${amountFormatted}</span>
+        <span class="mobile-txn-amount${isCredit ? ' credit' : ''}">${amountHtml(t)}</span>
       </div>
       <div class="mobile-txn-bottom">
         <div class="mobile-txn-tags">
@@ -852,7 +922,7 @@ function renderReviewQueue() {
 
   const money = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(v);
   const day = t => t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) : '';
-  const sum = list => list.reduce((total, t) => total + t.amount_inr, 0);
+  const sum = list => list.reduce((total, t) => total + ownAmount(t), 0);
   // Money out first, biggest first: those change the category totals most
   const rows = [...groups].map(([key, list]) => {
     const debits = list.filter(t => t.transaction_type !== 'credit');
@@ -867,17 +937,19 @@ function renderReviewQueue() {
     const named = t.merchant_clean && t.merchant_clean.toLowerCase() !== 'transaction';
     const last = t.suggested_category;
     const meta = [t.issuer, list.length > 1 ? `${list.length} entries` : day(t), last ? `last time: ${last}` : ''].filter(Boolean).join(' · ');
-    const categories = [['Food & Dining', 'Dining'], ['Grocery', 'Grocery'], ['Shopping & E-Commerce', 'Shopping'], ['Travel & Commute', 'Travel'], ['Fuel', 'Fuel'], ['Loans', 'Loans']];
+    const categories = t.transaction_type === 'credit'
+      ? [['Salary', 'Salary'], ['Dividends & Interest', 'Dividends'], ['Other Income', 'Other income'], ['Repayments', 'Repayment'], ['Pass-through', 'Pass-through'], ['Shared Contribution', 'Shared contribution'], ['Self Transfer', 'Own transfer']]
+      : [['Food & Dining', 'Food'], ['Grocery', 'Grocery'], ['Shopping & E-Commerce', 'Shopping'], ['Travel & Commute', 'Travel'], ['Fuel', 'Fuel'], ['Loans', 'Loans'], ['Repayments', 'Repayment'], ['Pass-through', 'Pass-through'], ['Self Transfer', 'Own transfer']];
     return `
       <details class="review-row" id="reviewCard_${t.id}" data-key="${escapeHtml(key)}" data-ids="${list.map(e => e.id).join(',')}"${openReviewRows.has(key) ? ' open' : ''}>
         <summary>
-          <span class="review-name">${escapeHtml(merchant)}<small>${escapeHtml(meta)}</small></span>
+          <span class="review-name">${kindIcon(t.person_kind)}${escapeHtml(t.person_name || merchant)}<small>${escapeHtml(meta)}</small></span>
           <span class="review-amount${out ? '' : ' credit'}">${out ? money(out) : '+' + money(received)}</span>
         </summary>
         <div class="review-body">
           ${t.is_repayment_candidate ? `
             <div class="review-note">
-              <span>Was this ${money(t.amount_inr)} from ${escapeHtml(t.counterparty || merchant)} a repayment?</span>
+              <span>Was this ${money(t.amount_inr)} ${t.transaction_type === 'credit' ? 'from' : 'to'} ${escapeHtml(t.counterparty || merchant)} a repayment?</span>
               <button type="button" class="btn btn-primary" onclick="promptRepaymentModal(${t.id})">Mark repayment</button>
             </div>` : ''}
           ${t.raw_body ? `<div class="review-raw">${escapeHtml(t.raw_body)}</div>` : ''}
@@ -889,10 +961,8 @@ function renderReviewQueue() {
           ${list.length > 1 ? `<label class="edit-check"><input type="checkbox" class="review-all" checked> Apply to all ${list.length} entries here</label>` : ''}
           ${named ? `<label class="edit-check"><input type="checkbox" class="review-remember"> Remember this for future entries from ${escapeHtml(merchant)}</label>` : ''}
           <div class="review-actions" role="group" aria-label="Split">
-            <span class="muted">${t.is_split ? `Split: your share ${money(t.my_share_inr)}, owed ${money(t.reimbursable_inr)}` : list.length > 1 ? 'Split the latest:' : 'Split:'}</span>
-            <button type="button" class="chip" aria-label="Split in half" onclick="splitTransactionPreset(${t.id}, '1/2', ${t.amount_inr})">½</button>
-            <button type="button" class="chip" aria-label="Split in three" onclick="splitTransactionPreset(${t.id}, '1/3', ${t.amount_inr})">⅓</button>
-            <button type="button" class="chip" onclick="promptCustomSplit(${t.id}, ${t.amount_inr})">Custom</button>
+            ${t.is_split ? `<span class="muted">Split: your share ${money(t.my_share_inr)}, owed ${money(t.reimbursable_inr)}</span>` : ''}
+            <button type="button" class="chip" onclick="openSplitDialog(${t.id})">${t.is_split ? 'Change split' : list.length > 1 ? 'Split the latest' : 'Split'}</button>
           </div>
           <div>
             ${list.map(e => `
@@ -1007,12 +1077,7 @@ async function loadCategoryCatalog() {
     categoryList = list;
     const customMap = new Map(customList.map(c => [c.name.toLowerCase(), c]));
 
-    const filterSelect = document.getElementById('categoryFilter');
-    if (filterSelect) {
-      const curVal = filterSelect.value;
-      filterSelect.innerHTML = `<option value="">All categories</option><option value="Uncategorized">Uncategorized</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-      if (curVal) filterSelect.value = curVal;
-    }
+    updateCategoryFilter();
 
     const budgetSelect = document.getElementById('budgetCategorySelect');
     if (budgetSelect) {
@@ -1548,7 +1613,7 @@ function renderTrendMerchants() {
 
 function renderTrendMoved(month) {
   const moved = Object.entries(month.moved).sort((a, b) => b[1] - a[1]);
-  const labels = { 'Self Transfer': 'Transfers to your own accounts', 'Card Bill Payment': 'Card bill payments', 'Investment': 'Investments', 'Cash Withdrawal': 'Cash withdrawals' };
+  const labels = { 'Self Transfer': 'Transfers to your own accounts', 'Card Bill Payment': 'Card bill payments', 'Investment': 'Investments', 'Cash Withdrawal': 'Cash withdrawals', 'Shared Contribution': 'Shared contributions' };
   document.getElementById('trendMoved').innerHTML = `
     <p class="trend-sub">Money out of your accounts in ${monthName(month.key)}. Only the first line counts as spending.</p>
     ${trendBars([{ name: 'Spending', amount: month.total }, ...moved.map(([c, v]) => ({ name: labels[c] || c, amount: v, color: 'var(--series-none)' }))])}`;
@@ -1560,86 +1625,7 @@ window.addEventListener('resize', () => {
   trendResize = setTimeout(() => { if (trendData?.months.length) renderTrendDaily(); }, 150);
 });
 
-function toggleTxnSplitControls(txnId) {
-  const el = document.getElementById(`splitChips_${txnId}`);
-  if (el) {
-    const isHidden = el.style.display === 'none' || !el.style.display;
-    el.style.display = isHidden ? 'inline-flex' : 'none';
-  }
-}
 
-async function splitTransactionPreset(txnId, ratioLabel, totalInr) {
-  let myShareInr = totalInr;
-  if (ratioLabel === '1/2') myShareInr = round2(totalInr / 2.0);
-  else if (ratioLabel === '1/3') myShareInr = round2(totalInr / 3.0);
-  else if (ratioLabel === '1/4') myShareInr = round2(totalInr / 4.0);
-
-  try {
-    const res = await fetch(`/api/v1/transactions/${txnId}/split`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ my_share_inr: myShareInr, ratio_label: ratioLabel })
-    });
-
-    if (res.ok) {
-      loadSummaryStats();
-      loadRecentTransactions();
-      loadFullTransactions();
-      loadUnreviewedQueue();
-    }
-  } catch (err) {
-    console.error('Failed to split transaction:', err);
-  }
-}
-
-async function promptCustomSplit(txnId, totalInr) {
-  const input = prompt(`Total bill is ₹${totalInr}. Enter YOUR personal share amount in ₹:`, Math.round(totalInr / 2));
-  if (input === null) return;
-
-  const myShareInr = parseFloat(input);
-  if (isNaN(myShareInr) || myShareInr < 0 || myShareInr > totalInr) {
-    alert(`Please enter a valid amount between 0 and ₹${totalInr}`);
-    return;
-  }
-
-  try {
-    const res = await fetch(`/api/v1/transactions/${txnId}/split`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ my_share_inr: myShareInr, ratio_label: 'custom' })
-    });
-
-    if (res.ok) {
-      loadSummaryStats();
-      loadRecentTransactions();
-      loadFullTransactions();
-      loadUnreviewedQueue();
-    }
-  } catch (err) {
-    console.error('Failed custom split:', err);
-  }
-}
-
-async function unsplitTransaction(txnId) {
-  try {
-    const res = await fetch(`/api/v1/transactions/${txnId}/unsplit`, {
-      method: 'POST'
-    });
-
-    if (res.ok) {
-      loadSummaryStats();
-      loadRecentTransactions();
-      loadFullTransactions();
-      loadUnreviewedQueue();
-    }
-  } catch (err) {
-    console.error('Failed to unsplit:', err);
-  }
-}
-
-function round2(num) {
-  return Math.round((num + Number.EPSILON) * 100) / 100;
-}
 
 // ==========================================================================
 // TRIPS & TAGS CLIENT LOGIC (Impeccable Standard: Utilitarian High-Density Ledger)
@@ -2104,6 +2090,8 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
     }
   }
 
+  // Money you send settles what you owe; money received settles what they owe
+  const paid = (recentTxnsCache || []).concat(allTxnsCache || [], unreviewedCache || []).find(x => x.id === txnId)?.transaction_type === 'debit';
   currentRepaymentTxn = { id: txnId, counterparty, amountInr };
   const modal = document.getElementById('repaymentDialog');
   const title = document.getElementById('repaymentDialogTitle');
@@ -2115,23 +2103,23 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
 
   const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amountInr);
 
-  title.textContent = `Repayment from ${counterparty}?`;
+  title.textContent = `Repayment ${paid ? 'to' : 'from'} ${counterparty}?`;
   body.innerHTML = `
     <div style="display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; align-items:center; justify-content:space-between; padding:12px; background:var(--bg-app); border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
         <div>
-          <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted);">Inbound Transfer</div>
+          <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted);">${paid ? 'Money you sent' : 'Money received'}</div>
           <div style="font-weight:600; font-size:14px; color:var(--text-primary); margin-top:2px;">${escapeHtml(counterparty)}</div>
         </div>
         <div style="font-family:var(--font-mono); font-size:18px; font-weight:600; color:var(--accent-primary);">
-          +${formattedAmount}
+          ${paid ? '' : '+'}${formattedAmount}
         </div>
       </div>
       <p style="margin:0; font-size:13px; color:var(--text-secondary); line-height:1.5;">
-        You received <strong>${formattedAmount}</strong> from <strong>${escapeHtml(counterparty)}</strong>. Is this a repayment for money owed to you?
+        You ${paid ? 'sent' : 'received'} <strong>${formattedAmount}</strong> ${paid ? 'to' : 'from'} <strong>${escapeHtml(counterparty)}</strong>. Does it settle what ${paid ? 'you owe them' : 'they owe you'}?
       </p>
       <div style="font-size:12px; color:var(--text-muted); padding:8px 10px; background:var(--accent-soft); border-radius:var(--radius-sm);">
-        Marking this as Repayment will offset your <strong>amount owed to you</strong> and ensure this credit does not distort expense totals.
+        Confirming updates the balance, and this is not counted as ${paid ? 'spending' : 'income'}.
       </div>
     </div>
   `;
@@ -2611,8 +2599,6 @@ const MOVEMENT_TYPES = { 'Self Transfer': 'Own transfer', 'Card Bill Payment': '
 
 function categoryControl(t) {
   const category = t.category || 'Uncategorized';
-  // Repayments are tied to what is owed, and have their own flow
-  if (/^repayments?$/i.test(category)) return escapeHtml(category);
   return `<button type="button" class="category-edit${category === 'Uncategorized' ? ' unset' : ''}" data-edit="${t.id}" onclick="openEditDialog(${t.id})" aria-label="Category ${escapeHtml(category)}. Change">${escapeHtml(category)} <span aria-hidden="true">▾</span></button>`;
 }
 
@@ -2623,49 +2609,288 @@ async function openEditDialog(txnId) {
   const credit = t.transaction_type === 'credit';
   const current = t.category || 'Uncategorized';
   const merchant = t.merchant_clean && t.merchant_clean.toLowerCase() !== 'transaction' ? t.merchant_clean : '';
-  editing = { id: t.id, trigger: document.activeElement };
+  editing = { id: t.id, trigger: document.activeElement, credit: t.transaction_type === 'credit' };
 
-  document.getElementById('editTitle').textContent = merchant || t.merchant_raw || 'Transaction';
-  document.getElementById('editSub').textContent = `${new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr)} ${credit ? 'received' : 'paid'} · ${t.issuer || 'Bank'}`;
+  document.getElementById('editTitle').textContent = t.person_name || merchant || t.merchant_raw || 'Transaction';
+  const inr = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(v);
+  document.getElementById('editSub').textContent = `${t.is_split ? `${inr(ownAmount(t))} your share of ${inr(t.amount_inr)}` : inr(t.amount_inr)} ${credit ? 'received' : 'paid'} · ${t.issuer || 'Bank'}`;
 
-  const types = credit
-    ? [['', 'Income'], ['Self Transfer', 'Own transfer'], ['Card Bill Payment', 'Card bill payment']]
-    : [['', 'Spending'], ...Object.entries(MOVEMENT_TYPES)];
+  const options = await (await fetch('/api/v1/categories/types')).json();
+  const types = options[credit ? 'received' : 'paid'];
   const option = (value, label) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+  const isType = types.some(entry => entry.value === current);
   const type = document.getElementById('editType');
-  type.innerHTML = types.map(([v, l]) => option(v, l)).join('');
-  type.value = types.some(([v]) => v === current) ? current : '';
+  type.innerHTML = types.map(o => option(o.value, o.label)).join('');
+  type.value = isType ? current : '';
 
-  const names = [...new Set(['Uncategorized', ...categoryList, current])].filter(c => !MOVEMENT_TYPES[c]);
+  const names = [...new Set(['Uncategorized', ...options[credit ? 'income' : 'spending'], ...(isType ? [] : [current])])];
   const category = document.getElementById('editCategory');
   category.innerHTML = names.map(c => option(c, c)).join('');
-  category.value = MOVEMENT_TYPES[current] ? 'Uncategorized' : current;
+  category.value = isType ? 'Uncategorized' : current;
+
+  // Naming the person keeps their balance right; leaving it blank changes only this entry
+  const people = (await (await fetch('/api/v1/people')).json()).people;
+  // "This is...": only worth asking where the bank gave a name
+  // Rarely needed, so it waits behind a small button
+  const toggle = document.getElementById('editIsToggle');
+  toggle.hidden = !merchant;
+  toggle.setAttribute('aria-expanded', 'false');
+  setPersonButton(t.person_kind ? kindLabel(t.person_kind) : 'Rename', t.person_kind,
+    t.person_id ? `Marked as ${t.person_kind}, shown as ${t.person_name}. Change`
+      : t.person_kind ? `Looks like a ${t.person_kind}. Change or rename` : 'Not marked yet. Rename or mark as person or business');
+  closePersonPanel();
+  document.getElementById('editIsName').textContent = merchant;
+  editing.names = await (await fetch('/api/v1/names')).json();
+  editing.personId = t.person_id;
+  editing.personKind = t.person_kind;
+  editing.kindGuessed = t.kind_guessed;
+  editing.personName = t.person_name;
+  editing.bankName = merchant;
+  // Card payments and trade words are almost always a business; the user can choose otherwise
+  editing.guess = t.person_kind || (/^\s*(mr|mrs|ms|dr)\b/i.test(merchant) ? 'person'
+    : ['credit', 'prepaid', 'debit'].includes(t.card_type) || /\b(traders?|stores?|mart|hotel|restaurant|cafe|bakery|bakes|foods?|supermarket|ltd|limited|pvt|agencies|enterprises|medicals?|pharmacy|textiles?|fuels?|petroleum|studio|salon|cinemas?)\b/i.test(merchant)
+      ? 'business' : 'person');
+  editing.who = null;
+  editing.repayPeople = people;
+  chooseRepay(null);
+  closeRepayPanel();
+  // Only money received can bring a payment back
+  const waiting = credit ? (await (await fetch('/api/v1/pass-through')).json()).items : [];
+  document.getElementById('editPassList').innerHTML = waiting.map(i =>
+    `<label class="edit-check"><input type="checkbox" value="${i.id}"> ${escapeHtml(i.note)} · ${money(i.left_inr)} from ${i.date}</label>`).join('') +
+    '<p class="muted">Leave all unticked if the payment is older than these records.</p>';
   showEditCategory();
 
   document.getElementById('editOthers').checked = false;
   document.getElementById('editRemember').checked = false;
   document.getElementById('editOthersRow').hidden = true;
+  document.getElementById('editOthersList').innerHTML = '';
+  document.getElementById('editOthers').indeterminate = false;
   document.getElementById('editMerchantOptions').hidden = !merchant;
   document.getElementById('editRememberText').textContent = `Remember this for future entries from ${merchant}`;
   document.getElementById('editDialog').style.display = 'flex';
 
   if (!merchant) return;
   const res = await fetch(`/api/v1/categories/${t.id}/same-merchant`);
-  const { count = 0, suggestion } = res.ok ? await res.json() : {};
+  const { count = 0, suggestion, entries = [] } = res.ok ? await res.json() : {};
   if (editing?.id !== t.id) return;
   if (suggestion && current === 'Uncategorized') {
-    if (MOVEMENT_TYPES[suggestion]) document.getElementById('editType').value = suggestion;
+    if (types.some(o => o.value === suggestion)) document.getElementById('editType').value = suggestion;
     else document.getElementById('editCategory').value = suggestion;
     showEditCategory();
     document.getElementById('editSub').textContent += ` · filled in from last time`;
   }
   if (!count) return;
-  document.getElementById('editOthersText').textContent = `Also change ${count} other ${count === 1 ? 'entry' : 'entries'} from ${merchant}`;
+  document.getElementById('editOthersText').textContent = `Also change ${count === 1 ? 'the other entry' : `all ${count} other entries`} from ${merchant}`;
+  document.getElementById('editOthersList').innerHTML = entries.map(e => {
+    const when = new Date(`${e.date}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+    return `<div class="other-entry">
+      <label class="other-row">
+        <input type="checkbox" class="other-pick" value="${e.id}" onchange="showOthersPicked()">
+        <span class="other-main">${when}<small>${escapeHtml([e.account, e.category].filter(Boolean).join(' · '))}</small></span>
+        <span class="other-amount">${e.transaction_type === 'credit' ? '+' : ''}${money(e.amount_inr)}</span>
+      </label>
+      ${e.message ? `<details><summary>Bank message<span class="sr-only"> for ${when}, ${money(e.amount_inr)}</span></summary><p class="review-raw">${escapeHtml(e.message)}</p></details>` : ''}
+    </div>`;
+  }).join('');
   document.getElementById('editOthersRow').hidden = false;
 }
 
+function pickAllOthers(checked) {
+  document.querySelectorAll('.other-pick').forEach(box => { box.checked = checked; });
+}
+
+// The top box shows a dash when only some entries are picked
+function showOthersPicked() {
+  const boxes = [...document.querySelectorAll('.other-pick')];
+  const picked = boxes.filter(box => box.checked).length;
+  const all = document.getElementById('editOthers');
+  all.checked = picked === boxes.length;
+  all.indeterminate = picked > 0 && picked < boxes.length;
+}
+
+// The button shows what the entry is marked as, with the same icon as the lists
+const RENAME_ICON = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M19 8v6M22 11h-6"/></svg>';
+
+function setPersonButton(text, kind, label) {
+  const toggle = document.getElementById('editIsToggle');
+  toggle.innerHTML = `${KIND_ICONS[kind] ? kindIcon(kind) : RENAME_ICON}<span id="editIsToggleText">${escapeHtml(text)}</span>`;
+  toggle.setAttribute('aria-label', label);
+  toggle.classList.toggle('marked', Boolean(KIND_ICONS[kind]));
+}
+
+// A small panel on the button, so the form underneath doesn't move
+function togglePersonPanel() {
+  const panel = document.getElementById('editIsPanel');
+  if (!panel.hidden) return closePersonPanel();
+  panel.hidden = false;
+  document.getElementById('editIsToggle').setAttribute('aria-expanded', 'true');
+  const search = document.getElementById('editIsSearch');
+  search.value = '';
+  showMarkChoices();
+  showPeopleChoices();
+  // The quick choice comes first, so it gets the focus
+  document.querySelector('#editIsMark button').focus();
+}
+
+const kindLabel = kind => kind === 'business' ? 'Business' : 'Person';
+
+// Marking without renaming: nothing to type
+function showMarkChoices() {
+  // What is already set, or just picked, shows as selected
+  const current = editing.who?.kind || editing.personKind;
+  const guessed = !editing.who && editing.kindGuessed;
+  const kinds = current || editing.guess !== 'business' ? ['person', 'business'] : ['business', 'person'];
+  document.getElementById('editIsMark').innerHTML =
+    `<div class="muted">${guessed ? 'Looks like (worked out from the name)' : current ? 'Marked as' : 'Not marked yet. Keep this name, mark as'}</div>` +
+    kinds.map(kind => `<button type="button" class="chip" aria-pressed="${kind === current}" onclick="markAs('${kind}')">${kind === current ? '✓ ' : ''}${kindLabel(kind)}</button>`).join('');
+}
+
+function markAs(kind) {
+  editing.who = editing.personId
+    // picking the guessed type confirms it
+    ? { id: editing.personId, name: editing.personName, kind, switched: kind !== editing.personKind || editing.kindGuessed }
+    : { id: null, name: editing.bankName, kind, keep: true };
+  setPersonButton(kindLabel(kind), kind, `Marked as ${kind}. Change`);
+  closePersonPanel();
+  document.getElementById('editIsToggle').focus();
+}
+
+function closePersonPanel() {
+  document.getElementById('editIsPanel').hidden = true;
+  document.getElementById('editIsToggle').setAttribute('aria-expanded', 'false');
+}
+
+function showPeopleChoices() {
+  const typed = document.getElementById('editIsSearch').value.trim();
+  const wanted = typed.toLowerCase();
+  const all = editing?.names || [];
+  const chosen = editing?.who?.id ?? editing?.personId;
+  // The current name leads the list
+  const found = all.filter(p => [p.name.toLowerCase(), ...p.aliases].some(n => n.includes(wanted)))
+    .sort((a, b) => (b.id === chosen) - (a.id === chosen));
+  const exact = all.some(p => p.name.toLowerCase() === wanted);
+  // A new name needs to be one or the other; the likelier one comes first
+  const kinds = editing?.guess === 'business' ? ['business', 'person'] : ['person', 'business'];
+  document.getElementById('editIsList').innerHTML = found.map(p =>
+    `<button type="button" class="person-choice" aria-pressed="${p.id === chosen}" onclick="pickPerson(${p.id}, ${jsArg(p.name)})">${escapeHtml(p.name)}<span class="muted">${p.id === chosen ? '✓ ' : ''}${p.kind === 'business' ? 'Business' : 'Person'}</span></button>`).join('') +
+    (exact ? '' : editing?.personId ? (typed
+      ? `<button type="button" class="person-choice add" onclick="renameCurrent(${jsArg(typed)})">Rename to "${escapeHtml(typed)}"</button>` : '')
+    : kinds.map(kind =>
+      `<button type="button" class="person-choice add" onclick="pickPerson(null, ${jsArg(typed)}, '${kind}')">+ Add ${typed ? `"${escapeHtml(typed)}"` : ''} as ${kind}</button>`).join(''));
+}
+
+function renameCurrent(name) {
+  editing.who = { id: editing.personId, name, rename: true };
+  setPersonButton(`Renamed: ${name}`, editing.personKind, `Will be renamed to ${name}. Change`);
+  closePersonPanel();
+  document.getElementById('editIsToggle').focus();
+}
+
+// Only remembered here; nothing is saved until Save
+function pickPerson(id, name, kind) {
+  const search = document.getElementById('editIsSearch');
+  if (!id && !name) {
+    search.placeholder = 'Type the new name first';
+    return search.focus();
+  }
+  editing.who = { id, name, kind };
+  setPersonButton(`Renamed: ${name}`, editing.who.kind || (editing.names || []).find(n => n.id === id)?.kind, `Will show as ${name}. Change`);
+  closePersonPanel();
+  document.getElementById('editIsToggle').focus();
+}
+
+// ----- who a repayment is with -----
+let repaySort = { key: 'name', order: 'asc' };
+
+function chooseRepay(id) {
+  editing.repayTo = id;
+  const person = (editing.repayPeople || []).find(p => p.id === id);
+  document.getElementById('editPersonButton').textContent = person
+    ? `${person.name} · ${balanceText(person)}` : "Don't change any balance";
+}
+
+function toggleRepayPanel() {
+  const panel = document.getElementById('editPersonPanel');
+  if (!panel.hidden) return closeRepayPanel();
+  panel.hidden = false;
+  document.getElementById('editPersonButton').setAttribute('aria-expanded', 'true');
+  const search = document.getElementById('editPersonSearch');
+  search.value = '';
+  showRepayChoices();
+  search.focus();
+}
+
+function closeRepayPanel() {
+  document.getElementById('editPersonPanel').hidden = true;
+  document.getElementById('editPersonButton').setAttribute('aria-expanded', 'false');
+}
+
+// A second press reverses; names start A to Z, amounts start with the largest
+function sortRepay(key) {
+  const order = repaySort.key === key ? (repaySort.order === 'asc' ? 'desc' : 'asc') : key === 'name' ? 'asc' : 'desc';
+  repaySort = { key, order };
+  showRepayChoices();
+}
+
+function showRepayChoices() {
+  const wanted = document.getElementById('editPersonSearch').value.trim().toLowerCase();
+  const { key, order } = repaySort;
+  const turn = order === 'asc' ? 1 : -1;
+  const people = (editing?.repayPeople || [])
+    .filter(p => [p.name.toLowerCase(), ...p.aliases].some(n => n.includes(wanted)))
+    .sort((a, b) => turn * (key === 'name'
+      ? a.name.localeCompare(b.name)
+      : Math.abs(a.balance_inr) - Math.abs(b.balance_inr) || b.name.localeCompare(a.name)));
+  [['name', 'repaySortName', 'Name'], ['amount', 'repaySortAmount', 'Amount']].forEach(([k, id, label]) => {
+    const button = document.getElementById(id);
+    button.textContent = k === key ? `${label} ${order === 'asc' ? '↑' : '↓'}` : label;
+    button.setAttribute('aria-pressed', k === key);
+  });
+  const row = (id, name, note) => `<button type="button" class="person-choice" aria-pressed="${id === editing.repayTo}" onclick="pickRepay(${id})"><span>${escapeHtml(name)}</span><span class="muted">${escapeHtml(note)}</span></button>`;
+  document.getElementById('editPersonList').innerHTML =
+    (wanted ? '' : row(null, "Don't change any balance", '')) +
+    people.map(p => row(p.id, p.name, balanceText(p))).join('') ||
+    '<div class="muted">No one by that name. Press Escape to go back.</div>';
+}
+
+function pickRepay(id) {
+  chooseRepay(id);
+  closeRepayPanel();
+  document.getElementById('editPersonButton').focus();
+}
+
+// A click elsewhere, or Escape, closes an open panel and leaves the window open
+const PANELS = [
+  ['editIsPanel', 'editIsToggle', () => closePersonPanel()],
+  ['editPersonPanel', 'editPersonButton', () => closeRepayPanel()]
+];
+document.addEventListener('click', event => {
+  if (!event.target.isConnected) return;
+  PANELS.forEach(([panelId, , close]) => {
+    const panel = document.getElementById(panelId);
+    if (panel && !panel.hidden && !panel.parentElement.contains(event.target)) close();
+  });
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  PANELS.forEach(([panelId, buttonId, close]) => {
+    const panel = document.getElementById(panelId);
+    if (!panel || panel.hidden) return;
+    event.stopImmediatePropagation();
+    close();
+    document.getElementById(buttonId).focus();
+  });
+}, true);
+
 function showEditCategory() {
-  document.getElementById('editCategoryField').hidden = document.getElementById('editType').value !== '';
+  const type = document.getElementById('editType').value;
+  document.getElementById('editCategoryField').hidden = type !== '';
+  document.getElementById('editPersonField').hidden = type !== 'Repayments';
+  document.getElementById('editPassField').hidden = !(type === 'Pass-through' && editing?.credit);
+  // A remembered repayment would claim all future money from that name
+  document.getElementById('editRemember').closest('#editMerchantOptions').classList.toggle('no-remember', ['Repayments', 'Pass-through'].includes(type));
+  if (['Repayments', 'Pass-through'].includes(type)) document.getElementById('editRemember').checked = false;
 }
 
 function closeEditDialog() {
@@ -2680,27 +2905,51 @@ async function saveEdit(event) {
   const save = document.getElementById('editSave');
   save.disabled = true;
   try {
+    // Who the bank name belongs to is saved first, whatever else changes
+    const who = editing.who;
+    // no id means a new name, which always counts as a change
+    const linked = Boolean(who) && (!who.id || who.id !== editing.personId);
+    if (linked) {
+      const personId = who.id || (await api('/names', { name: who.name, kind: who.kind })).id;
+      await api('/people/link', { txn_id: id, person_id: personId });
+    }
+    if (who?.switched) await api(`/names/${who.id}`, { kind: who.kind });
+    if (who?.rename) await api(`/names/${who.id}`, { name: who.name });
+    const person = document.getElementById('editType').value === 'Repayments' && editing.repayTo;
+    if (person) {
+      await api(`/people/${person}/payment`, { txn_id: id });
+      closeEditDialog();
+      refreshAfterSplit();
+      showToast('Repayment recorded', 'success');
+      return;
+    }
+    if (document.getElementById('editType').value === 'Pass-through' && editing.credit) {
+      const item_ids = [...document.querySelectorAll('#editPassList input:checked')].map(box => Number(box.value));
+      await api(`/pass-through/receipts/${id}`, { item_ids });
+      closeEditDialog();
+      refreshAfterSplit();
+      showToast('Marked as money that came back', 'success');
+      return;
+    }
     const res = await fetch(`/api/v1/categories/${id}/assign`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         category: document.getElementById('editType').value || document.getElementById('editCategory').value,
-        apply_to_others: document.getElementById('editOthers').checked,
+        other_ids: [...document.querySelectorAll('.other-pick:checked')].map(box => Number(box.value)),
         remember: document.getElementById('editRemember').checked
       })
     });
-    if (!res.ok) throw new Error(res.status);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Could not save that change');
     const changed = new Map((await res.json()).map(t => [t.id, t]));
     closeEditDialog();
     // Redraw from what is already loaded, so the list keeps its length and position
     allTxnsCache = allTxnsCache.map(t => changed.get(t.id) || t);
+    // A new name can apply to other rows too, so those are fetched again
+    if (linked || who?.switched || who?.rename) loadFullTransactions();
     document.getElementById('fullTransactionsTable').innerHTML = allTxnsCache.map(t => renderTransactionRow(t, true)).join('');
     document.getElementById('fullTransactionsMobile').innerHTML = allTxnsCache.map(t => renderMobileTransactionCard(t)).join('');
-    const [from, to] = txDateRange();
-    const filters = new URLSearchParams(Object.entries({
-      from, to, search: document.getElementById('searchInput').value, category: document.getElementById('categoryFilter').value,
-      issuer: document.getElementById('issuerFilter').value, tag: document.getElementById('tagFilter').value
-    }).filter(([, v]) => v));
+    const filters = txFilters();
     loadTotals(filters, txRequest);
     loadSummaryStats();
     loadRecentTransactions();
@@ -2710,7 +2959,7 @@ async function saveEdit(event) {
     setTimeout(() => [...document.querySelectorAll(`[data-edit="${id}"]`)].find(el => el.offsetParent)?.focus({ preventScroll: true }), 0);
   } catch (err) {
     console.error('Failed to change category:', err);
-    showToast('Could not save that change', 'danger');
+    showToast(err.message || 'Could not save that change', 'danger');
   } finally {
     save.disabled = false;
   }
@@ -2719,6 +2968,7 @@ async function saveEdit(event) {
 const DIALOG_CLOSERS = {
   confirmDialog: () => closeConfirmDialog(),
   repaymentDialog: () => closeRepaymentDialog(),
+  peopleDialog: () => closePeopleDialog(),
   debugRawModal: () => closeRawMessageDebug(),
   debugNotesModal: () => closeDevNotesModal(),
   editDialog: () => closeEditDialog()

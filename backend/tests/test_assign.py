@@ -17,7 +17,8 @@ def test_assign_changes_only_what_was_asked(client, db):
     db.add_all([first, second, credit])
     db.commit()
 
-    assert client.get(f"/api/v1/categories/{first.id}/same-merchant").json() == {"count": 1, "suggestion": None}
+    same = client.get(f"/api/v1/categories/{first.id}/same-merchant").json()
+    assert (same["count"], same["suggestion"]) == (1, None)
 
     res = client.post(f"/api/v1/categories/{first.id}/assign", json={"category": "Grocery"})
     assert [t["id"] for t in res.json()] == [first.id]
@@ -54,3 +55,28 @@ def test_last_pick_is_suggested_but_not_applied(client, db):
     assert waiting["id"] == later.id and waiting["category"] == "Uncategorized"
     assert waiting["suggested_category"] == "Food & Dining"
     assert db.query(MerchantRule).count() == 0
+
+
+def test_other_entries_from_the_same_name_can_be_viewed(client, db):
+    from datetime import datetime
+    from app.models.transaction import Transaction
+    for day, amount in ((1, 100), (5, 250)):
+        db.add(Transaction(source="sms", issuer="HDFC", card_type="credit", transaction_type="debit",
+                           amount_paise=amount * 100, merchant_clean="Sample Shop", category="Grocery",
+                           status="settled", transacted_at_utc=datetime(2026, 12, day)))
+    db.commit()
+    newest = db.query(Transaction).filter_by(amount_paise=25000).one()
+    other = client.get(f"/api/v1/categories/{newest.id}/same-merchant").json()["entries"]
+    assert [(e["date"], e["amount_inr"], e["category"]) for e in other] == [("2026-12-01", 100, "Grocery")]
+
+
+def test_only_the_picked_entries_change(client, db):
+    entries = [_txn("Sample Shop") for _ in range(3)]
+    db.add_all(entries)
+    db.commit()
+    first, picked, left = entries
+    res = client.post(f"/api/v1/categories/{first.id}/assign",
+                      json={"category": "Gifts", "other_ids": [picked.id, 999999]})
+    assert sorted(t["id"] for t in res.json()) == sorted([first.id, picked.id])
+    db.expire_all()
+    assert left.category == "Uncategorized"

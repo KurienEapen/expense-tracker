@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20261229_suggest">
-  <script src="/config.js?v=20261229_suggest"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261230_short">
+  <script src="/config.js?v=20261230_short"></script>
   <title>Passbook</title>
 </head>
 <body>
@@ -33,6 +33,14 @@
         <a class="nav-item" href="#review" onclick="showSection('review')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
           Review <span id="sidebarReviewCount" class="nav-count" style="display:none;">0</span>
+        </a>
+        <a class="nav-item" href="#people" onclick="showSection('people')">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 20h5v-2a3 3 0 00-5.36-1.86M17 20H7m10 0v-2c0-.66-.13-1.28-.36-1.86M7 20H2v-2a3 3 0 015.36-1.86M7 20v-2c0-.66.13-1.28.36-1.86m0 0a5 5 0 019.28 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          Owed
+        </a>
+        <a class="nav-item" href="#names" onclick="showSection('names')">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7M19 15v6M16 18h6"/></svg>
+          Names
         </a>
         <a class="nav-item" href="#analytics" onclick="showSection('analytics')">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
@@ -130,10 +138,10 @@
                 <span>Need a category</span>
                 <span class="summary-row-value"><strong id="valUnreviewedCount">0</strong> Review →</span>
               </a>
-              <div class="summary-row">
+              <a class="summary-row" href="#people">
                 <span>Owed to you</span>
-                <strong id="valNetReceivables">₹0</strong>
-              </div>
+                <span class="summary-row-value"><strong id="valNetReceivables">₹0</strong> Balances →</span>
+              </a>
             </div>
           </section>
 
@@ -197,16 +205,35 @@
             <h2 class="panel-title">All transactions</h2>
             <a class="link" href="/api/v1/transactions/export/csv" target="_blank">Export CSV</a>
             <div class="filters">
-              <input type="text" id="searchInput" class="input-control" placeholder="Search merchant, issuer or notes..." oninput="debounceSearch()" style="min-width:180px; flex:1;">
-              <select id="tagFilter" class="input-control" style="width:160px;" onchange="loadFullTransactions()">
-                <option value="">All tags</option>
-              </select>
-              <select id="issuerFilter" class="input-control" style="width:140px;" onchange="loadFullTransactions()">
+              <input type="text" id="searchInput" class="input-control" placeholder="Search merchant, issuer or notes..." oninput="debounceSearch()">
+              <select id="issuerFilter" class="input-control" aria-label="Account" onchange="loadFullTransactions()">
                 <option value="">All accounts</option>
               </select>
-              <select id="categoryFilter" class="input-control" style="width:150px;" onchange="loadFullTransactions()">
+              <select id="kindFilter" class="input-control" aria-label="Type" onchange="updateCategoryFilter().then(() => loadFullTransactions())">
+                <option value="">All types</option>
+                <option value="spending">Spending</option>
+                <option value="income">Income</option>
+                <option value="Repayments">Repayment</option>
+                <option value="Pass-through">Pass-through</option>
+                <option value="Shared Contribution">Shared contribution</option>
+                <option value="Self Transfer">Own transfer</option>
+                <option value="Card Bill Payment">Card bill payment</option>
+                <option value="Investment">Investment</option>
+                <option value="Cash Withdrawal">Cash withdrawal</option>
+              </select>
+              <select id="categoryFilter" class="input-control" aria-label="Category" onchange="loadFullTransactions()">
                 <option value="">All categories</option>
               </select>
+              <select id="payeeFilter" class="input-control" aria-label="Paid to or from" onchange="loadFullTransactions()">
+                <option value="">All payees</option>
+                <option value="people">People</option>
+                <option value="businesses">Businesses</option>
+                <option value="unmarked">Not marked</option>
+              </select>
+              <select id="tagFilter" class="input-control" aria-label="Tag" onchange="loadFullTransactions()">
+                <option value="">All tags</option>
+              </select>
+              <button type="button" id="clearFilters" class="link" onclick="clearFilters()" hidden>Clear filters</button>
             </div>
           </div>
 
@@ -233,11 +260,11 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Merchant / Description</th>
-                  <th>Category</th>
-                  <th>Account</th>
-                  <th>Date</th>
-                  <th class="num">Amount</th>
+                  <th data-sort="name"><button type="button" class="sort-button" onclick="sortTransactions('name')">Merchant / Description<span class="sort-mark" aria-hidden="true"></span></button></th>
+                  <th data-sort="category"><button type="button" class="sort-button" onclick="sortTransactions('category')">Category<span class="sort-mark" aria-hidden="true"></span></button></th>
+                  <th data-sort="account"><button type="button" class="sort-button" onclick="sortTransactions('account')">Account<span class="sort-mark" aria-hidden="true"></span></button></th>
+                  <th data-sort="date"><button type="button" class="sort-button" onclick="sortTransactions('date')">Date<span class="sort-mark" aria-hidden="true"></span></button></th>
+                  <th class="num" data-sort="amount"><button type="button" class="sort-button" onclick="sortTransactions('amount')">Amount<span class="sort-mark" aria-hidden="true"></span></button></th>
                   <th></th>
                 </tr>
               </thead>
@@ -319,6 +346,7 @@
           <div class="panel">
             <div class="panel-header">
               <h2 class="panel-title">Merchant rules</h2>
+              <a class="link" href="#names" onclick="showSection('names')">People &amp; business names</a>
             </div>
             
             <!-- Create Rule Form -->
@@ -334,6 +362,19 @@
             <div id="merchantRulesList" style="display:flex; flex-direction:column; gap:8px;">
               <div style="color:var(--text-muted);">Loading rules...</div>
             </div>
+          </div>
+
+          <div class="panel" style="grid-column: 1 / -1;">
+            <div class="panel-header"><h2 class="panel-title">Shared payment accounts</h2></div>
+            <p class="muted">For an account that only collects money for one payment, such as a loan EMI several people pay into. Your transfer in counts as your spending, other deposits are not income, and the payment out is not counted twice.</p>
+            <form class="pot-form" onsubmit="addPot(event)">
+              <label>Account <select id="potAccount" class="input-control" required></select></label>
+              <label>Count your share as <select id="potCategory" class="input-control">
+                <option>Loans</option><option>Bills &amp; Utilities</option><option>Other</option>
+              </select></label>
+              <button type="submit" class="btn btn-primary">Add</button>
+            </form>
+            <div id="potList" class="stack"></div>
           </div>
 
           <!-- Category Manager Panel -->
@@ -375,6 +416,42 @@
           <div id="unreviewedCardsContainer">
             <div style="color:var(--text-muted); text-align:center; padding:32px;">Loading review queue...</div>
           </div>
+        </div>
+
+        <div class="panel" id="sectionNames" style="display:none; flex-direction:column; gap:14px;">
+          <p class="muted">Names you have chosen for bank entries. People can owe or be owed; businesses are names only. Add one from any transaction with Rename.</p>
+          <div class="review-actions" role="group" aria-label="Show">
+            <button type="button" class="chip" id="tabPeople" onclick="showNames('person')">People</button>
+            <button type="button" class="chip" id="tabBusinesses" onclick="showNames('business')">Businesses</button>
+          </div>
+          <input type="search" id="namesSearch" class="input-control" placeholder="Search names" aria-label="Search names" oninput="showNames(namesShown)">
+          <div id="mergeBar" class="merge-bar" hidden>
+            <span id="mergeCount" role="status"></span>
+            <button type="button" class="chip" onclick="clearTicked()">Clear</button>
+            <button type="button" id="mergeButton" class="btn btn-primary" onclick="openMergeTicked()">Merge</button>
+          </div>
+          <div id="namesList"><div class="empty">Loading…</div></div>
+          <details id="mergeHistory" hidden>
+            <summary>Recent merges</summary>
+            <div id="mergeHistoryList"></div>
+          </details>
+        </div>
+
+        <div class="panel" id="sectionPeople" style="display:none; flex-direction:column; gap:14px;">
+          <div class="panel-header">
+            <div id="peopleTotals" class="people-totals"></div>
+            <div class="review-actions">
+              <button type="button" class="chip" onclick="openOpeningDialog()">Opening balance</button>
+              <button type="button" class="btn btn-primary" onclick="openFriendPaidDialog()">A friend paid</button>
+            </div>
+          </div>
+          <div id="peopleList"><div class="empty">Loading…</div></div>
+
+          <div class="panel-header">
+            <h3 class="panel-title">Waiting to come back <span id="passTotal" class="muted"></span></h3>
+            <button type="button" class="chip" onclick="openEarlierDialog()">Add an earlier payment</button>
+          </div>
+          <div id="passList"></div>
         </div>
 
         <!-- Trips & Tags Section -->
@@ -661,18 +738,57 @@
   <!-- Developer Notes / Feedback Modal (Debug Mode) -->
   <div id="editDialog" class="modal-backdrop" style="display:none;" onclick="if (event.target === this) closeEditDialog()">
     <form class="modal-dialog-card edit-card" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="editTitle" onsubmit="saveEdit(event)">
-      <div>
-        <h2 id="editTitle" class="panel-title"></h2>
-        <p id="editSub" class="muted"></p>
+      <div class="edit-head">
+        <div>
+          <h2 id="editTitle" class="panel-title"></h2>
+          <p id="editSub" class="muted"></p>
+        </div>
+        <div class="person-picker">
+          <button type="button" id="editIsToggle" class="chip head-action" aria-haspopup="dialog" aria-expanded="false" aria-controls="editIsPanel" onclick="togglePersonPanel()" hidden>
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M19 8v6M22 11h-6"/></svg>
+            <span id="editIsToggleText"></span>
+          </button>
+          <div id="editIsPanel" class="person-panel" role="dialog" aria-labelledby="editIsTitle" hidden>
+            <div id="editIsMark"></div>
+            <div id="editIsTitle" class="muted">Show "<span id="editIsName"></span>" as</div>
+            <input id="editIsSearch" class="input-control" type="search" autocomplete="off" placeholder="Search or type a new name" aria-label="Search names" oninput="showPeopleChoices()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); document.querySelector('#editIsList button')?.click(); }">
+            <div id="editIsList"></div>
+          </div>
+        </div>
       </div>
       <label for="editType">Type</label>
       <select id="editType" class="input-control" onchange="showEditCategory()"></select>
+      <div id="editPersonField" hidden>
+        <div id="editPersonLabel" class="field-label">With whom</div>
+        <div class="person-picker repay-picker">
+          <button type="button" id="editPersonButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="editPersonPanel" aria-describedby="editPersonLabel" onclick="toggleRepayPanel()"></button>
+          <div id="editPersonPanel" class="popup-shade" onclick="if (event.target === this) closeRepayPanel()" hidden>
+            <div class="popup-box" role="dialog" aria-modal="true" aria-labelledby="popupTitle">
+              <div class="popup-head"><h3 id="popupTitle" class="panel-title">With whom</h3><button type="button" class="chip" aria-label="Close" onclick="closeRepayPanel(); document.getElementById('editPersonButton').focus()">✕</button></div>
+            <input id="editPersonSearch" class="input-control" type="search" autocomplete="off" placeholder="Search people" aria-label="Search people" oninput="showRepayChoices()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); document.querySelector('#editPersonList button')?.click(); }">
+            <div class="sort-row" role="group" aria-label="Sort by">
+              <span class="muted">Sort by</span>
+              <button type="button" class="chip" id="repaySortName" onclick="sortRepay('name')"></button>
+              <button type="button" class="chip" id="repaySortAmount" onclick="sortRepay('amount')"></button>
+            </div>
+            <div id="editPersonList" class="choice-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <fieldset id="editPassField" hidden>
+        <legend>Which payment is this returning?</legend>
+        <div id="editPassList"></div>
+      </fieldset>
       <div id="editCategoryField">
         <label for="editCategory">Category</label>
         <select id="editCategory" class="input-control"></select>
       </div>
       <div id="editMerchantOptions">
-        <label class="edit-check" id="editOthersRow"><input type="checkbox" id="editOthers"> <span id="editOthersText"></span></label>
+        <fieldset id="editOthersRow" hidden>
+          <label class="edit-check others-all"><input type="checkbox" id="editOthers" onchange="pickAllOthers(this.checked)"> <span id="editOthersText"></span></label>
+          <div id="editOthersList"></div>
+        </fieldset>
         <label class="edit-check"><input type="checkbox" id="editRemember"> <span id="editRememberText"></span></label>
       </div>
       <div class="edit-actions">
@@ -719,8 +835,19 @@
   </div>
 
   <!-- Toast Notification Container -->
+  <div id="peopleDialog" class="modal-backdrop" style="display:none;" onclick="if (event.target === this) closePeopleDialog()">
+    <div class="modal-dialog-card" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="peopleDialogTitle">
+      <div class="panel-header">
+        <h2 class="panel-title" id="peopleDialogTitle">Split</h2>
+        <button type="button" class="chip" aria-label="Close" onclick="closePeopleDialog()">✕</button>
+      </div>
+      <div id="peopleDialogBody" class="people-form"></div>
+    </div>
+  </div>
+
   <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261229_suggest"></script>
+  <script src="/app.js?v=20261230_short"></script>
+  <script src="/people.js?v=20261230_short"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.expensetracker.companion.data.PreferencesManager
+import com.expensetracker.companion.data.SplitApi
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,9 @@ class CategoryActionReceiver : BroadcastReceiver() {
         val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notifManager.cancel(notifId)
 
+        // The server already holds it as pending, so the 9:30 reminder will ask again
+        if (actionType == ACTION_LATER) return
+
         val prefs = PreferencesManager(context)
         val serverUrl = prefs.serverUrl.trim().trimEnd('/')
 
@@ -45,26 +49,9 @@ class CategoryActionReceiver : BroadcastReceiver() {
             var saved = false
             try {
                 when (actionType) {
-                    ACTION_SPLIT_HALF -> {
-                        val amountInr = intent.getDoubleExtra(EXTRA_AMOUNT_INR, 0.0)
-                        val myShare = amountInr / 2.0
-                        val jsonPayload = JsonObject().apply {
-                            addProperty("my_share_inr", myShare)
-                            addProperty("ratio_label", "1/2")
-                        }
-                        val reqBody = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-                        val request = Request.Builder()
-                            .url("$serverUrl/api/v1/transactions/$txnId/split")
-                            .post(reqBody)
-                            .build()
-                        httpClient.newCall(request).execute().use { response ->
-                            if (response.isSuccessful) {
-                                saved = true
-                                Log.i(TAG, "Successfully split txn #$txnId (1/2, my share ₹$myShare)")
-                            } else {
-                                Log.w(TAG, "Failed to split txn #$txnId: HTTP ${response.code}")
-                            }
-                        }
+                    ACTION_JUST_ME -> {
+                        SplitApi(prefs).justMe(txnId)
+                        saved = true
                     }
                     ACTION_DISMISS_NOT_EXPENSE -> {
                         val reqBody = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -153,7 +140,8 @@ class CategoryActionReceiver : BroadcastReceiver() {
         const val EXTRA_AMOUNT_INR = "extra_amount_inr"
 
         const val ACTION_CATEGORIZE = "categorize"
-        const val ACTION_SPLIT_HALF = "split_half"
+        const val ACTION_JUST_ME = "just_me"
+        const val ACTION_LATER = "remind_later"
         const val ACTION_DISMISS_NOT_EXPENSE = "dismiss_not_expense"
         const val ACTION_MARK_REPAYMENT = "mark_repayment"
         const val ACTION_DISMISS_REPAYMENT = "dismiss_repayment"

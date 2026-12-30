@@ -2,6 +2,8 @@ import logging
 from typing import Dict, Optional
 from sqlalchemy.orm import Session
 
+from app.services.people import save_guesses
+from app.services.pot import apply_pots
 from app.models.raw_message import RawMessage
 from app.models.transaction import Transaction
 from app.parser.dedup import find_matching_transaction
@@ -130,6 +132,9 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
     db.commit()
     db.refresh(txn)
     link_self_transfers(db, txn)
+    apply_pots(db)
+    if txn.merchant_clean:
+        save_guesses(db, [txn.merchant_clean])
     return txn
 
 def reparse_all(db: Session, limit: Optional[int] = None) -> Dict[str, int]:

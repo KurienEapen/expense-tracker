@@ -9,9 +9,15 @@ import io
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.categorizer.types import MOVEMENT_TYPE_VALUES
 from app.core.database import get_db
 from app.models.transaction import Transaction
+from sqlalchemy import case, func
+from sqlalchemy.orm import object_session
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES, is_bank_credit
+from app.services.payee import guesses
+from app.services import people
+from app.services.people import open_person_for
 from app.services.spend import apply_period, ist_date, is_income, is_spend, spend_paise
 
 router = APIRouter()
@@ -35,11 +41,16 @@ class TransactionResponse(BaseModel):
     parser_confidence: float
     status: str
     is_split: bool = False
+    split_state: Optional[str] = None
     my_share_inr: Optional[float] = None
     reimbursable_inr: float = 0.0
     split_ratio_label: Optional[str] = None
     is_repayment_candidate: bool = False
     counterparty: Optional[str] = None
+    person_id: Optional[int] = None
+    person_name: Optional[str] = None  # the chosen name, when the bank name is a known one
+    person_kind: Optional[str] = None  # person | business
+    kind_guessed: bool = False  # worked out from the name, not chosen by the user
     needs_review: bool = False
     location_lat: Optional[float] = None
     location_lng: Optional[float] = None
@@ -59,14 +70,21 @@ class TransactionResponse(BaseModel):
         counterparty = t.merchant_clean or extract_counterparty(raw_body_text)
         is_self = is_self_account_transfer(counterparty, raw_body_text)
         is_repay_cand = False
-        cat_lower = (t.category or "").lower()
-        if (t.category not in NON_SPEND_CATEGORIES and not is_bank_credit(raw_body_text, t.transaction_type) and (t.transaction_type == "credit" or "transfer" in cat_lower)
-                and "repayment" not in cat_lower):
-            if counterparty and not is_self and t.review_source != "user_dismissed_repayment":
-                is_repay_cand = True
+        session = object_session(t)
+        if (session and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
+                and not is_bank_credit(raw_body_text, t.transaction_type) and counterparty and not is_self
+                # a category picked by hand has already answered the question
+                and t.review_source not in ("user", "user_dismissed_repayment")
+                and open_person_for(session, t, counterparty)):
+            is_repay_cand = True
 
         my_share = (t.my_share_paise / 100.0) if getattr(t, 'my_share_paise', None) is not None else (t.amount_paise / 100.0)
         reimbursable = (getattr(t, 'reimbursable_paise', 0) or 0) / 100.0
+        person = people.person_for_spelling(session, t.merchant_clean or counterparty) if session else None
+        guessed = None
+        if session and not person and t.merchant_clean:
+            guessed = guesses(session, [t.merchant_clean]).get(t.merchant_clean)
+
         return cls(
             id=t.id,
             raw_message_id=t.raw_message_id,
@@ -86,11 +104,16 @@ class TransactionResponse(BaseModel):
             parser_confidence=t.parser_confidence,
             status=t.status,
             is_split=getattr(t, 'is_split', False),
+            split_state=t.split_state,
             my_share_inr=my_share,
             reimbursable_inr=reimbursable,
             split_ratio_label=getattr(t, 'split_ratio_label', None),
             is_repayment_candidate=is_repay_cand,
             counterparty=counterparty,
+            person_id=person.id if person else None,
+            person_name=person.name if person else None,
+            person_kind=person.kind if person else guessed,
+            kind_guessed=person.guessed if person else bool(guessed),
             needs_review=t.needs_review or is_repay_cand,
             location_lat=getattr(t, 'location_lat', None),
             location_lng=getattr(t, 'location_lng', None),
@@ -122,6 +145,7 @@ class SummaryStatsResponse(BaseModel):
     app_title: str
     total_spend_inr: float
     net_receivables_inr: float
+    i_owe_inr: float = 0.0
     total_transactions_count: int
     unreviewed_count: int
     category_breakdown: List[CategoryStat]
@@ -141,6 +165,8 @@ def filtered_transactions(
     needs_review: Optional[bool] = None,
     start: Optional[date] = None,
     end: Optional[date] = None,
+    kind: Optional[str] = None,
+    payee: Optional[str] = None,
 ):
     """The query behind both the transaction list and its totals, so the two cannot disagree."""
     from app.models.tag import Tag
@@ -153,6 +179,14 @@ def filtered_transactions(
         query = query.filter(Transaction.transaction_type == transaction_type)
     if category:
         query = query.filter(Transaction.category == category)
+    if kind:
+        # "spending" and "income" are whatever is not one of the named types
+        if kind in ("spending", "income"):
+            query = query.filter(
+                Transaction.transaction_type == ("debit" if kind == "spending" else "credit"),
+                func.coalesce(Transaction.category, "").notin_(MOVEMENT_TYPE_VALUES))
+        else:
+            query = query.filter(Transaction.category == kind)
     if tag:
         clean_tag = tag.strip().lstrip("#")
         query = query.filter(Transaction.tags.any(Tag.name.ilike(clean_tag)))
@@ -161,12 +195,22 @@ def filtered_transactions(
     if search:
         s = f"%{search}%"
         query = query.filter(
+            # a person's chosen name finds entries under their bank name
+            (func.lower(Transaction.merchant_clean).in_(people.spellings_matching(db, search))) |
             (Transaction.merchant_raw.ilike(s)) |
             (Transaction.merchant_clean.ilike(s)) |
             (Transaction.issuer.ilike(s)) |
             (Transaction.category.ilike(s)) |
             (Transaction.notes.ilike(s))
         )
+
+    if payee:
+        names = people.merchant_names(db)
+        if payee == "unmarked":
+            query = query.filter(func.coalesce(Transaction.merchant_clean, "").notin_(list(names)))
+        else:
+            wanted = "business" if payee == "businesses" else "person"
+            query = query.filter(Transaction.merchant_clean.in_([m for m, (_, k) in names.items() if k == wanted]))
 
     return query
 
@@ -184,14 +228,36 @@ def list_transactions(
     end: Optional[date] = Query(None, alias="to"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    kind: Optional[str] = Query(None, description="spending | income | a type such as Repayments"),
+    payee: Optional[str] = Query(None, pattern="^(people|businesses|unmarked)$"),
+    sort: str = Query("date", pattern="^(date|category|account|amount|name)$"),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
     db: Session = Depends(get_db)
 ):
     """
     Lists parsed transactions with optional filtering and pagination.
     """
     query = filtered_transactions(db, issuer, card_last4, transaction_type, category, tag,
-                                  search, needs_review, start, end)
-    query = query.order_by(Transaction.transacted_at_utc.desc())
+                                  search, needs_review, start, end, kind, payee)
+    # unnamed entries are shown as "Transaction", so they sort as that word
+    shown = func.lower(func.coalesce(Transaction.merchant_clean, Transaction.merchant_raw, "Transaction"))
+    if sort == "name":
+        chosen = {bank: name.lower() for bank, (name, _) in people.merchant_names(db).items()}
+        if chosen:
+            shown = case(chosen, value=Transaction.merchant_clean, else_=shown)
+    column = {
+        "name": shown,
+        "date": Transaction.transacted_at_utc,
+        "category": func.lower(func.coalesce(Transaction.category, "")),
+        "account": func.lower(func.coalesce(Transaction.issuer, "")),
+        # the amount shown: the user's share of a split bill
+        "amount": case((Transaction.is_split == True,
+                        func.coalesce(Transaction.my_share_paise, Transaction.amount_paise)),
+                       else_=Transaction.amount_paise),
+    }[sort]
+    # Sorted here, not in the page, so it covers entries not loaded yet. Ties: newest first.
+    query = query.order_by(column.asc() if order == "asc" else column.desc(),
+                           Transaction.transacted_at_utc.desc(), Transaction.id.desc())
     items = query.offset(offset).limit(limit).all()
     return [TransactionResponse.from_orm_model(t) for t in items]
 
@@ -203,11 +269,13 @@ def get_filtered_totals(
     search: Optional[str] = Query(None),
     start: Optional[date] = Query(None, alias="from"),
     end: Optional[date] = Query(None, alias="to"),
+    kind: Optional[str] = Query(None),
+    payee: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     """Totals over everything the list filters match, not just the page on screen."""
     items = filtered_transactions(db, issuer=issuer, category=category, tag=tag,
-                                  search=search, start=start, end=end).all()
+                                  search=search, start=start, end=end, kind=kind, payee=payee).all()
     first = db.query(Transaction).filter(Transaction.status != "ignored") \
         .order_by(Transaction.transacted_at_utc.asc()).first()
     return {
@@ -250,12 +318,7 @@ def get_summary_stats(
     total_spend_inr = round(sum(spend_paise(t) for t in spend) / 100.0, 2)
     income_inr = round(sum(t.amount_paise for t in all_txns if is_income(t)) / 100.0, 2)
     # Money owed back and open questions are not tied to the period on screen
-    reimbursable_paise = sum((t.reimbursable_paise or 0) for t in every_txn if t.transaction_type == "debit")
-    repaid_paise = sum(
-        t.amount_paise for t in every_txn
-        if t.transaction_type == "credit" and (t.category in ["Repayments", "Repayment"])
-    )
-    net_receivables_inr = max(0.0, round((reimbursable_paise - repaid_paise) / 100.0, 2))
+    net_receivables_inr = people.totals(db)["owed_to_me_paise"] / 100.0
     unreviewed_count = sum(1 for t in every_txn if t.needs_review)
 
     movements = []
@@ -314,6 +377,7 @@ def get_summary_stats(
         app_title=settings.PROJECT_NAME,
         total_spend_inr=total_spend_inr,
         net_receivables_inr=net_receivables_inr,
+        i_owe_inr=people.totals(db)["i_owe_paise"] / 100.0,
         total_transactions_count=len(all_txns),
         unreviewed_count=unreviewed_count,
         category_breakdown=category_breakdown,
@@ -444,21 +508,12 @@ def split_transaction(
             detail=f"Transaction {txn_id} not found"
         )
 
-    total_inr = txn.amount_paise / 100.0
-    if payload.my_share_inr < 0 or payload.my_share_inr > total_inr:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"My share must be between 0 and total transaction amount ({total_inr} INR)"
-        )
-
-    my_share_paise = int(round(payload.my_share_inr * 100))
-    reimbursable_paise = txn.amount_paise - my_share_paise
-
-    txn.is_split = True
-    txn.my_share_paise = my_share_paise
-    txn.reimbursable_paise = reimbursable_paise
+    try:
+        people.split_bill(db, txn, int(round(payload.my_share_inr * 100)), [])
+    except people.PeopleError as error:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
     txn.split_ratio_label = payload.ratio_label or "custom"
-    txn.updated_at_utc = datetime.utcnow()
 
     db.commit()
     db.refresh(txn)
@@ -479,11 +534,7 @@ def unsplit_transaction(
             detail=f"Transaction {txn_id} not found"
         )
 
-    txn.is_split = False
-    txn.my_share_paise = None
-    txn.reimbursable_paise = 0
-    txn.split_ratio_label = None
-    txn.updated_at_utc = datetime.utcnow()
+    people.not_shared(db, txn)
 
     db.commit()
     db.refresh(txn)
@@ -510,11 +561,18 @@ def mark_transaction_as_repayment(
     if not txn.merchant_clean:
         txn.merchant_clean = cp
 
-    txn.category = "Repayments"
-    txn.needs_review = False
-    txn.review_source = "user_repayment"
-    txn.reviewed_at_utc = datetime.utcnow()
-    note_msg = f"Repayment from {cp}"
+    person = people.open_person_for(db, txn, cp)
+    if person and not people.is_linked(db, txn.id):
+        people.record_payment(db, person, txn)
+    elif txn.transaction_type == "credit":
+        txn.category = "Repayments"
+        txn.needs_review = False
+        txn.review_source = "user_repayment"
+        txn.reviewed_at_utc = datetime.utcnow()
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="You don't owe this person anything")
+    note_msg = f"Repayment from {cp}" if txn.transaction_type == "credit" else f"Repayment to {cp}"
     txn.notes = f"{txn.notes} | {note_msg}" if txn.notes else note_msg
     txn.updated_at_utc = datetime.utcnow()
 

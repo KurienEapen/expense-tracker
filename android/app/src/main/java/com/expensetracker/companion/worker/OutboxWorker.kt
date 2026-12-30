@@ -129,6 +129,7 @@ class OutboxWorker(
                                         val isSplitCandidate = respJson.get("is_split_candidate")?.asBoolean ?: false
                                         val isRepaymentCandidate = respJson.get("is_repayment_candidate")?.asBoolean ?: false
                                         val counterparty = respJson.get("counterparty")?.let { if (it.isJsonNull) null else it.asString }
+                                        val paidOut = respJson.get("transaction_type")?.let { !it.isJsonNull && it.asString == "debit" } ?: false
                                         val txnId = respJson.get("parsed_transaction_id")?.let { if (it.isJsonNull) -1 else it.asInt } ?: -1
                                         val merchant = respJson.get("merchant")?.let { if (it.isJsonNull) null else it.asString } ?: "Expense"
                                         val amountInr = respJson.get("amount_inr")?.let { if (it.isJsonNull) null else it.asDouble }
@@ -140,7 +141,8 @@ class OutboxWorker(
                                                 context = context,
                                                 txnId = txnId,
                                                 counterparty = counterparty ?: merchant,
-                                                amountInr = amountInr
+                                                amountInr = amountInr,
+                                                paidOut = paidOut
                                             )
                                         } else {
                                             val shouldNotify = needsReview || isSplitCandidate
@@ -241,17 +243,25 @@ class OutboxWorker(
 
             val title = "${ReviewRules.rupees(amountInr)} · $merchant"
             val subText = when {
+                isSplitCandidate -> "Shared?"
                 needsReview -> "Which category?"
-                isSplitCandidate -> "Shared with others? Split it."
                 else -> category ?: "Expense"
             }
+            val splitScreen = PendingIntent.getActivity(
+                context,
+                txnId * 10 + 1,
+                Intent(context, com.expensetracker.companion.ui.SplitActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra(com.expensetracker.companion.ui.SplitActivity.EXTRA_TXN_ID, txnId),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_rupee)
                 .setColor(ContextCompat.getColor(context, R.color.primary))
                 .setContentTitle(title)
                 .setContentText(subText)
-                .setContentIntent(openPendingIntent)
+                .setContentIntent(if (isSplitCandidate) splitScreen else openPendingIntent)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
 
@@ -260,14 +270,15 @@ class OutboxWorker(
             }
 
             // Android shows at most three buttons
-            if (needsReview) {
-                builder.addAction(buildAction("Food", CategoryActionReceiver.ACTION_CATEGORIZE, "Food & Dining", 3))
-                builder.addAction(NotificationCompat.Action.Builder(0, "Other…", openPendingIntent).build())
-            }
             if (isSplitCandidate) {
-                builder.addAction(buildAction("Split in half", CategoryActionReceiver.ACTION_SPLIT_HALF, null, 1))
-            }
-            if (!(needsReview && isSplitCandidate)) {
+                builder.addAction(NotificationCompat.Action.Builder(0, "Add split", splitScreen).build())
+                builder.addAction(buildAction("Just me", CategoryActionReceiver.ACTION_JUST_ME, null, 1))
+                builder.addAction(buildAction("Remind me later", CategoryActionReceiver.ACTION_LATER, null, 4))
+            } else {
+                if (needsReview) {
+                    builder.addAction(buildAction("Food", CategoryActionReceiver.ACTION_CATEGORIZE, "Food & Dining", 3))
+                    builder.addAction(NotificationCompat.Action.Builder(0, "Other…", openPendingIntent).build())
+                }
                 builder.addAction(buildAction("Not an expense", CategoryActionReceiver.ACTION_DISMISS_NOT_EXPENSE, null, 2))
             }
 
@@ -278,7 +289,8 @@ class OutboxWorker(
             context: Context,
             txnId: Int,
             counterparty: String,
-            amountInr: Double
+            amountInr: Double,
+            paidOut: Boolean = false
         ) {
             val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -321,8 +333,9 @@ class OutboxWorker(
                 return NotificationCompat.Action.Builder(0, label, pendingIntent).build()
             }
 
-            val title = "${ReviewRules.rupees(amountInr)} from $counterparty"
-            val text = "Is this someone paying you back?"
+            val direction = if (paidOut) "to" else "from"
+            val title = "${ReviewRules.rupees(amountInr)} $direction $counterparty"
+            val text = if (paidOut) "Paying back what you owe?" else "Is this someone paying you back?"
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_rupee)

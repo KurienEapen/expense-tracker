@@ -1,0 +1,98 @@
+"""Layouts copied from the three apps, with made-up names."""
+from datetime import datetime
+
+from app.models.transaction import Transaction
+from app.services import screenshot
+
+
+def line(text, left, top, width=300, height=40):
+    return {"text": text, "left": left, "top": top, "right": left + width, "bottom": top + height}
+
+
+def column(*texts, left=200):
+    return [line(t, left, 200 + i * 75) for i, t in enumerate(texts)]
+
+
+def test_splitwise_where_a_friend_paid(db):
+    draft = screenshot.read(db, column(
+        "Sample Diner", "₹900.00", "Sample Group", "Added by sam on 28 Dec 2026", "sam paid ₹900.00",
+        "You owe ₹300.00", "sam owes ₹300.00", "Test A. owes ₹300.00"))
+    assert (draft["app"], draft["title"], draft["total_inr"], draft["day"]) == ("Splitwise", "Sample Diner", 900, "2026-12-28")
+    assert draft["payer_is_me"] is False and draft["payer"]["name"] == "sam" and draft["my_share_inr"] == 300
+    assert draft["warnings"] == []
+
+
+def _gpay_row(y, name, status, amount):
+    return [line(name, 245, y), line(status, 245, y + 55, 200), line(amount, 770, y + 28, 140)]
+
+
+def test_gpay_request_finds_the_payment(db):
+    bill = Transaction(source="sms", issuer="HDFC", card_type="account", transaction_type="debit", amount_paise=90000,
+                       merchant_clean="Sample Mandi", category="Food & Dining", transacted_at_utc=datetime.utcnow())
+    db.add(bill)
+    db.commit()
+    lines = [line("Sample", 400, 50), line("Total: ₹900", 340, 350), line("₹600 paid", 145, 525, 200),
+             line("2 of 3 paid", 65, 745, 200),
+             *_gpay_row(880, "Test Asha", "Unpaid", "₹300.00"),
+             *_gpay_row(1075, "Test Ravi", "Paid", "₹300.00"),
+             *_gpay_row(1270, "You", "Sent this request", "₹300.00")]
+    draft = screenshot.read(db, lines)
+    assert draft["payer_is_me"] is True and draft["match"]["txn_id"] == bill.id
+    assert [(p["name"], p["amount_inr"], p["paid"]) for p in draft["people"]] == [
+        ("Test Asha", 300, False), ("Test Ravi", 300, True), ("You", 300, True)]
+    assert draft["my_share_inr"] == 300 and draft["warnings"] == []
+
+
+def test_split_table_takes_the_last_column_and_asks_who_paid(db):
+    lines = [line("Participant", 40, 100, 150), line("Expense", 650, 100, 120), line("Split share", 1140, 100, 170)]
+    for i, name in enumerate(["Test Asha", "Test Ravi"]):
+        y = 250 + i * 105
+        lines += [line(name, 90, y, 200), line("₹200", 650, y, 120), line("₹210.50", 1135, y, 140)]
+    lines += [line("Final Expense", 880, 1550, 200), line("₹421.00", 880, 1600, 170)]
+    draft = screenshot.read(db, lines)
+    assert draft["total_inr"] == 421 and [p["amount_inr"] for p in draft["people"]] == [210.5, 210.5]
+    assert draft["payer_is_me"] is None
+
+
+def test_rupee_sign_read_as_a_digit_is_repaired(db):
+    draft = screenshot.read(db, column(
+        "sam paid 2900.00", "You owe 2300.00", "sam owes 2300.00", "Test owes 2300.00"))
+    assert draft["total_inr"] == 900 and draft["my_share_inr"] == 300
+
+
+def test_an_unknown_screen_is_refused(client):
+    res = client.post("/api/v1/splits/read-screenshot", json={"lines": column("Hello", "world")})
+    assert res.status_code == 422
+
+
+def test_only_some_rupee_signs_read_as_seven(db):
+    lines = [line("Total: ₹600", 340, 350),
+             *_gpay_row(880, "Test Asha", "Unpaid", "7100.00"),
+             *_gpay_row(1075, "Test Ravi", "Paid", "₹275.00"),
+             *_gpay_row(1270, "You", "Sent this request", "7225.00")]
+    draft = screenshot.read(db, lines)
+    assert [p["amount_inr"] for p in draft["people"]] == [100, 275, 225]
+    assert draft["warnings"] == []
+
+
+def test_photo_of_a_table_with_no_heading_and_lost_decimal_points(db):
+    lines = []
+    for i, (name, share) in enumerate([("Test Asha", "21050"), ("Test Ravi", "210.50")]):
+        y = 250 + i * 105
+        lines += [line(name, 90, y, 200), line("72000", 650, y, 120), line(share, 1135, y, 140)]
+    lines += [line("Final Expense", 880, 1550, 200), line("421.00", 880, 1600, 170)]
+    draft = screenshot.read(db, lines)
+    assert [p["amount_inr"] for p in draft["people"]] == [210.5, 210.5]
+    assert not any("add up" in warning for warning in draft["warnings"])
+
+
+def test_two_payments_of_one_amount_are_left_to_the_user(db):
+    lines = [line("Sample", 400, 50), line("Total: ₹600", 340, 350),
+             *_gpay_row(880, "Test Asha", "Unpaid", "₹300.00"),
+             *_gpay_row(1075, "You", "Sent this request", "₹300.00")]
+    for merchant in ("Shop One", "Shop Two"):
+        db.add(Transaction(source="sms", issuer="HDFC", card_type="account", transaction_type="debit",
+                           amount_paise=60000, merchant_clean=merchant, transacted_at_utc=datetime.utcnow()))
+    db.commit()
+    draft = screenshot.read(db, lines)
+    assert draft["match"] is None and len(draft["matches"]) == 2
