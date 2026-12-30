@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from app.core.config import settings, BASE_DIR
 from app.core.database import Base, engine, SessionLocal, migrate_sqlite_schema
+from app.core.origin import SAFETY_HEADERS, refusal
 from app.models import *  # Ensure all SQLAlchemy models are registered
 from app.api.v1.router import api_router
 from app.parser.registry import get_registry
@@ -44,6 +46,17 @@ async def add_no_cache_header(request, call_next):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+    return response
+
+# Keep this the last middleware added: the last one runs first, before any route or file
+@app.middleware("http")
+async def keep_other_sites_out(request, call_next):
+    refused = refusal(request)
+    if refused:
+        response = JSONResponse({"detail": refused[1]}, status_code=refused[0])
+    else:
+        response = await call_next(request)
+    response.headers.update(SAFETY_HEADERS)
     return response
 
 @app.get("/api/v1/info")

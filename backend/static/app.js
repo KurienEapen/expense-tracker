@@ -2653,7 +2653,7 @@ async function openEditDialog(txnId) {
   chooseRepay(null);
   closeRepayPanel();
   // Only money received can bring a payment back
-  const waiting = credit ? (await (await fetch('/api/v1/pass-through')).json()).items : [];
+  const waiting = credit ? (await api('/pass-through', undefined, 'POST')).items : [];
   document.getElementById('editPassList').innerHTML = waiting.map(i =>
     `<label class="edit-check"><input type="checkbox" value="${i.id}"> ${escapeHtml(i.note)} · ${money(i.left_inr)} from ${i.date}</label>`).join('') +
     '<p class="muted">Leave all unticked if the payment is older than these records.</p>';

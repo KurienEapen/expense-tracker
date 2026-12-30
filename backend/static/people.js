@@ -354,7 +354,7 @@ async function removePot(id) {
 
 // ----- money waiting to come back -----
 async function loadWaiting() {
-  const data = await api('/pass-through');
+  const data = await api('/pass-through', undefined, 'POST');
   document.getElementById('passTotal').textContent = data.waiting_inr ? money(data.waiting_inr) : '';
   document.getElementById('passList').innerHTML = data.items.map(i => `
     <div class="list-row">

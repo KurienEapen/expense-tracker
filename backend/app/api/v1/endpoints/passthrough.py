@@ -28,8 +28,9 @@ class WriteOff(BaseModel):
     category: str = "Other"
 
 
-@router.get("")
+@router.post("")
 def list_waiting(db: Session = Depends(get_db)):
+    """A POST because it brings the list up to date first: a link must not be able to."""
     rows = svc.waiting(db)
     return {
         "waiting_inr": sum(left for _, left in rows) / 100.0,

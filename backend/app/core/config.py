@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     # Security: Ingest replay protection tolerance in seconds (5 minutes)
     TIMESTAMP_SKEW_TOLERANCE_SECONDS: int = 300
     
+    # Names this server may be reached by besides localhost, comma-separated: the public
+    # name nginx serves it under, such as expense.yourdomain.com
+    ALLOWED_HOSTS: str = ""
+    
     # Master server secret or default device secret for initial bootstrap
     BOOTSTRAP_DEVICE_ID: str = "pixel-companion-01"
     BOOTSTRAP_DEVICE_SECRET: str = "dev_secret_change_in_production_32bytes"

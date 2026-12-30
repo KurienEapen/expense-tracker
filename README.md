@@ -89,6 +89,7 @@ The application is optimized for low memory usage (< 50MB RSS), running safely a
    ```
 
 3. **Start & Register Process with PM2:**
+   First add `ALLOWED_HOSTS: "expense.yourdomain.com"` to `env` in `ecosystem.config.js`. Passbook refuses any name except localhost and the ones listed there.
    ```bash
    pm2 start ecosystem.config.js
    pm2 save
