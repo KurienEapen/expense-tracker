@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.people import BalanceEntry, MergeLog, Person
 from app.models.transaction import Transaction
+from app.schemas.amounts import rupees
 from app.services import people as svc
 from app.services import screenshot
 from app.services.spend import IST
@@ -18,12 +19,12 @@ router = APIRouter()
 class Share(BaseModel):
     person_id: Optional[int] = None
     name: str = ""
-    amount_inr: float
+    amount_inr: rupees("Each person's share")
     paid: Optional[bool] = None
 
 
 class SplitIn(BaseModel):
-    my_share_inr: float
+    my_share_inr: rupees("Your share", zero_ok=True)  # 0: paid for everyone else
     people: List[Share] = []
     carried: bool = True  # an older bill's shares are already in the carried-over balances
     category: Optional[str] = None
@@ -32,7 +33,7 @@ class SplitIn(BaseModel):
 class FriendPaidIn(BaseModel):
     person_id: Optional[int] = None
     name: str = ""
-    my_share_inr: float
+    my_share_inr: rupees("Your share")
     title: str = "Paid by a friend"
     category: str = "Food & Dining"
     day: Optional[date] = None
@@ -41,14 +42,14 @@ class FriendPaidIn(BaseModel):
 class PaymentIn(BaseModel):
     """Either a bank entry, or cash."""
     txn_id: Optional[int] = None
-    amount_inr: Optional[float] = None
+    amount_inr: Optional[rupees()] = None
     received: bool = True
 
 
 class OpeningIn(BaseModel):
     person_id: Optional[int] = None
     name: str = ""
-    amount_inr: float
+    amount_inr: rupees()
     they_owe_me: bool = True
     note: str = ""
 
@@ -206,8 +207,6 @@ def add_person(payload: NameIn, db: Session = Depends(get_db)):
 
 @router.post("/people/opening")
 def opening(payload: OpeningIn, db: Session = Depends(get_db)):
-    if payload.amount_inr <= 0:
-        raise HTTPException(422, "The amount must be more than zero")
     result = {}
 
     def change():

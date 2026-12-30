@@ -89,8 +89,8 @@ def test_another_website_cannot_change_anything(client, db, headers):
         client.post(f"/api/v1/categories/{txn.id}/dismiss-non-transactional", headers=headers),
         client.put(f"/api/v1/transactions/{txn.id}/notes", json={"notes": "changed"}, headers=headers),
         client.delete(f"/api/v1/transactions/{txn.id}/tags/1", headers=headers),
-        client.post("/api/v1/parser/upload-statement", headers=headers,
-                    files={"file": ("s.csv", b"01/12/2026,Rs 99.00 debited at SAMPLE SHOP", "text/csv")}),
+        client.post("/api/v1/statement/import", headers=headers, data={"account": "HDFC", "rows": "[]"},
+                    files={"file": ("s.csv", b"Date,Narration,Debit,Credit\n01/12/2026,SAMPLE SHOP,99.00,", "text/csv")}),
     ):
         assert res.status_code == 403
         assert res.json() == {"detail": "Passbook does not accept this from another website"}
@@ -200,9 +200,10 @@ def test_downloads_and_uploads_still_work(client, db):
     _payment(db)
     saved = client.get("/api/v1/transactions/export/csv", headers={**LINK, "Sec-Fetch-Site": "same-origin"})
     assert "Asha Sample" in saved.text and "attachment" in saved.headers["content-disposition"]
-    sent = client.post("/api/v1/parser/upload-statement", headers=OWN,
-                       files={"file": ("s.csv", b"01/12/2026,Rs 99.00 debited at SAMPLE SHOP", "text/csv")})
-    assert sent.status_code == 200 and db.query(RawMessage).count() == 1
+    account = client.get("/api/v1/statement/accounts", headers=OWN).json()[0]["value"]
+    sent = client.post("/api/v1/statement/preview", headers=OWN, data={"account": account},
+                       files={"file": ("s.csv", b"Date,Narration,Debit,Credit\n01/12/2026,SAMPLE SHOP,99.00,", "text/csv")})
+    assert sent.status_code == 200 and sent.json()["counts"]["new"] == 1
 
 
 def test_every_answer_says_not_to_frame_it(client):

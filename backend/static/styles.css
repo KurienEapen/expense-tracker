@@ -707,3 +707,23 @@ button.split-note:hover { text-decoration: underline; }
 .merge-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .keep-list { border: 0; padding: 0; margin: 0; }
 #mergeHistory summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; color: var(--accent-primary); }
+
+/* Statement import */
+#sectionUpload [hidden], #uploadStatus:empty { display: none; }
+#importAccount { width: 100%; max-width: 420px; }
+#sectionUpload .form-error { margin-top: 6px; }
+#fileDropzone.dragging { border-color: var(--accent-primary); background: var(--accent-soft); }
+#importPreview, #importDone, #importLast { width: 100%; max-width: 760px; }
+.import-summary { font-size: 15px; font-weight: 600; }
+.import-group summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.import-group summary::before { content: "▸"; color: var(--text-muted); }
+.import-group[open] summary::before { content: "▾"; }
+.import-group .other-row { padding: 8px 0; border-top: 1px solid var(--border-subtle); content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.import-group div.other-row { cursor: default; }
+.import-group input { scroll-margin-block: 24px 150px; } /* clear of the bar below */
+.import-group .other-main { gap: 3px; overflow-wrap: anywhere; }
+.import-group .other-amount { text-align: right; }
+.import-group .other-amount small { display: block; color: var(--text-muted); }
+.import-bar { top: auto; bottom: 0; }
+.import-bar span { white-space: normal; }
+@media (max-width: 768px) { .import-bar { bottom: calc(64px + env(safe-area-inset-bottom)); } }

@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.api.deps import authenticate_device
 from app.models.device import Device
-from app.models.raw_message import RawMessage
+from app.models.raw_message import STATEMENT_ROW, RawMessage
 from app.models.transaction import Transaction
 from pydantic import BaseModel
+from app.schemas.amounts import rupees
 from app.schemas.ingest import IngestPayload, IngestResponse
 from app.core.security import compute_idempotency_key
 from app.core.config import settings
@@ -139,7 +140,7 @@ def ingest_message(
     )
 
 class ConvertRawRequest(BaseModel):
-    amount_inr: float
+    amount_inr: rupees()
     merchant: str
     category: str
     transaction_type: str = "debit"
@@ -165,6 +166,13 @@ def convert_raw_to_transaction(
 
     amount_paise = int(round(payload.amount_inr * 100))
     merchant_clean = payload.merchant.strip()
+    category = payload.category.strip()
+    if not merchant_clean:
+        raise HTTPException(status_code=422, detail="Enter who was paid")
+    if not category:
+        raise HTTPException(status_code=422, detail="Choose a category")
+    if payload.transaction_type not in ("debit", "credit"):
+        raise HTTPException(status_code=422, detail="Choose whether the money was paid (debit) or received (credit)")
 
     txn = db.query(Transaction).filter(Transaction.raw_message_id == raw.id).first()
     if not txn:
@@ -179,7 +187,7 @@ def convert_raw_to_transaction(
             currency="INR",
             merchant_raw=merchant_clean,
             merchant_clean=merchant_clean,
-            category=payload.category,
+            category=category,
             transacted_at_utc=raw.received_at_utc,
             parsed_by_template_id="manual_conversion",
             parser_confidence=1.0,
@@ -193,7 +201,7 @@ def convert_raw_to_transaction(
         txn.merchant_raw = merchant_clean
         txn.merchant_clean = merchant_clean
         txn.amount_paise = amount_paise
-        txn.category = payload.category
+        txn.category = category
         txn.needs_review = False
         txn.review_source = "user_converted"
 
@@ -205,7 +213,7 @@ def convert_raw_to_transaction(
     if not existing_rule:
         new_rule = MerchantRule(
             pattern=pattern,
-            category=payload.category,
+            category=category,
             is_user_defined=True,
             confidence=1.0,
             created_at_utc=datetime.utcnow()
@@ -251,7 +259,9 @@ def list_raw_messages(
     """
     from app.models.transaction import Transaction
 
-    query = db.query(RawMessage).order_by(RawMessage.id.desc())
+    # Imported statement rows are not messages, and would crowd out the ones that need attention
+    query = db.query(RawMessage).filter(
+        RawMessage.app_package.is_distinct_from(STATEMENT_ROW)).order_by(RawMessage.id.desc())
     raw_list = query.limit(limit * 2).all()
 
     raw_ids = [r.id for r in raw_list]

@@ -278,7 +278,6 @@ document.addEventListener('DOMContentLoaded', () => {
   updateDebugModeUI();
   loadRecentTransactions();
   loadUnreviewedQueue();
-  setupDragAndDrop();
 
   handleHashRouting();
   refreshIfChanged();
@@ -331,7 +330,8 @@ function sectionLoaders(sectionId) {
     budgets: [loadBudgets, loadMerchantRules, loadPots],
     analytics: [loadAnalyticsTrends],
     people: [loadPeople],
-    names: [loadNames]
+    names: [loadNames],
+    upload: [loadImportAccounts]
   }[sectionId] || [];
 }
 
@@ -1339,19 +1339,13 @@ async function handleSetBudget(e) {
   if (!category || !monthly_budget_inr || monthly_budget_inr <= 0) return;
 
   try {
-    const res = await fetch('/api/v1/budgets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ category, monthly_budget_inr })
-    });
-
-    if (!res.ok) throw new Error(res.status);
+    await api('/budgets', { category, monthly_budget_inr });
     document.getElementById('budgetLimitInput').value = '';
     loadBudgets();
     loadSummaryStats();
   } catch (err) {
     console.error('Failed to save budget:', err);
-    showToast('Could not save that budget', 'danger');
+    showToast(err.message, 'danger');
   }
 }
 
@@ -1444,74 +1438,6 @@ async function deleteMerchantRule(ruleId) {
   } catch (err) {
     console.error('Failed to delete merchant rule:', err);
     showToast('Could not delete that rule', 'danger');
-  }
-}
-
-function setupDragAndDrop() {
-  const dropzone = document.getElementById('fileDropzone');
-  if (!dropzone) return;
-
-  ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-    dropzone.addEventListener(eventName, preventDefaults, false);
-  });
-
-  function preventDefaults(e) {
-    e.preventDefault();
-    e.stopPropagation();
-  }
-
-  dropzone.addEventListener('drop', (e) => {
-    const dt = e.dataTransfer;
-    const files = dt.files;
-    if (files.length > 0) {
-      uploadStatementFile(files[0]);
-    }
-  });
-}
-
-function handleFileSelect(e) {
-  const files = e.target.files;
-  if (files.length > 0) {
-    uploadStatementFile(files[0]);
-  }
-}
-
-async function uploadStatementFile(file) {
-  const statusEl = document.getElementById('uploadStatus');
-  if (statusEl) {
-    statusEl.style.display = 'block';
-    statusEl.style.color = 'var(--text-secondary)';
-    statusEl.textContent = `Uploading ${file.name}...`;
-  }
-
-  const formData = new FormData();
-  formData.append('file', file);
-
-  try {
-    const res = await fetch('/api/v1/parser/upload-statement', {
-      method: 'POST',
-      body: formData
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (statusEl) {
-        statusEl.style.color = 'var(--accent-success)';
-        statusEl.textContent = `Imported ${data.ingested_count} records from ${data.filename}`;
-      }
-      loadSummaryStats();
-      loadRecentTransactions();
-    } else {
-      if (statusEl) {
-        statusEl.style.color = 'var(--accent-danger)';
-        statusEl.textContent = `Upload failed: HTTP ${res.status}`;
-      }
-    }
-  } catch (err) {
-    if (statusEl) {
-      statusEl.style.color = 'var(--accent-danger)';
-      statusEl.textContent = `Upload error: ${err.message}`;
-    }
   }
 }
 

@@ -10,8 +10,9 @@ from typing import List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.raw_message import RawMessage
+from app.models.raw_message import STATEMENT_ROW, RawMessage
 from app.models.transaction import Transaction
+from app.parser.engine import IST
 from app.parser.normalizer import normalize_sender
 
 # An identical text with nothing unique in it is only a re-capture this close together
@@ -74,6 +75,60 @@ def _merchants_compatible(a: List[str], b: List[str]) -> bool:
             or any(len(w) >= 4 and w in joined_a for w in b)
             or joined_a == joined_b)
 
+# Words that say nothing about who was paid: two shops are not one because both are a "store"
+_COMMON_WORDS = set("private limited pvt ltd llp india indian the and shop store stores mart market traders "
+                    "enterprises services service company payment payments online bank upi pos imps neft rtgs "
+                    "mmt inft bil onl info ref txn from transfer".split())
+
+def _telling_words(name: Optional[str]) -> List[str]:
+    return [w for w in _merchant_words(name) if len(w) > 2 and w not in _COMMON_WORDS]
+
+def names_agree(a: Optional[str], b: Optional[str]) -> Optional[bool]:
+    """Whether two names can be one payee, or None if either says too little to tell."""
+    if _merchant_words(a) and _merchant_words(a) == _merchant_words(b):
+        return True
+    a, b = _telling_words(a), _telling_words(b)
+    if not a or not b:
+        return None
+    return bool(set(a) & set(b)) or _merchants_compatible(a, b)
+
+def same_name(a: Optional[str], b: Optional[str]) -> bool:
+    """Stricter: one name holds every word of the other. Two shops can share "Hotel", or a city."""
+    if _merchant_words(a) and _merchant_words(a) == _merchant_words(b):
+        return True
+    a, b = _telling_words(a), _telling_words(b)
+
+    def holds(words, other):
+        return all(w in other or (len(w) >= 4 and w in "".join(other)) for w in words)
+
+    return bool(a and b) and (holds(a, b) or holds(b, a))
+
+def digits_agree(a: Optional[str], b: Optional[str]) -> bool:
+    # ICICI's messages give three digits, others four
+    return bool(a and b) and (a.endswith(b) or b.endswith(a))
+
+def _days_before_statement(txn: Transaction, captures: List[RawMessage], parsed) -> Optional[int]:
+    """
+    For a payment known only from an imported statement: how many days before that row this
+    message's payment was made, or None if it is another payment. A statement dates a payment
+    on the day it was made or later, never earlier, so tomorrow's equal payment stays apart.
+    """
+    if len(captures) != 1 or captures[0].app_package != STATEMENT_ROW:
+        return None
+    if parsed.transacted_at_utc > captures[0].ingested_at_utc:
+        return None  # paid after the statement was imported, so it can't have been on it
+    name = parsed.merchant_clean or parsed.merchant_raw
+    days = ((txn.transacted_at_utc + IST).date() - (parsed.transacted_at_utc + IST).date()).days
+    if parsed.card_type == "upi" and not parsed.card_last4:
+        # A UPI app doesn't say which account paid: only the same payee on the same day will do
+        same = days == 0 and "upi" in captures[0].body.lower() and names_agree(name, txn.merchant_clean)
+        return 0 if same else None
+    if txn.issuer.lower() != parsed.issuer.lower() or not digits_agree(txn.card_last4, parsed.card_last4):
+        return None
+    if name and txn.merchant_clean and names_agree(name, captures[0].body) is False:
+        return None
+    return days if 0 <= days <= (5 if txn.card_type == "credit" else 1) else None
+
 def find_matching_transaction(db: Session, raw: RawMessage, parsed) -> Optional[Transaction]:
     """
     Returns the existing transaction that `raw` is a second report of, or None.
@@ -83,6 +138,7 @@ def find_matching_transaction(db: Session, raw: RawMessage, parsed) -> Optional[
     3. Otherwise all of these must hold: captured within a few minutes, from a sender the
        transaction has not already been reported by, no conflicting card digits, and either
        compatible merchant names, or (one name missing) an SMS paired with a notification.
+    A row imported from a statement has no time of day, so it is compared by day instead.
     """
     refs = extract_references(raw.body)
     sender_key = normalize_sender(raw.sender)
@@ -110,6 +166,10 @@ def find_matching_transaction(db: Session, raw: RawMessage, parsed) -> Optional[
                 matches.append((0, gap, txn.id, txn))
             continue
 
+        days = _days_before_statement(txn, captures, parsed)
+        if days is not None:
+            matches.append((1, timedelta(days=days), txn.id, txn))
+            continue
         if gap > CROSS_CAPTURE_WINDOW:
             continue
         if extract_balances(raw.body) & set().union(*(extract_balances(c.body) for c in captures)):

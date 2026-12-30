@@ -350,7 +350,9 @@ def person_for_spelling(db: Session, spelling: Optional[str]) -> Optional[Person
     alias = db.query(PersonAlias).filter(PersonAlias.alias == wanted).first()
     if alias:
         return db.get(Person, alias.person_id)
-    return next((p for p in db.query(Person) if norm(p.name) == wanted), None)
+    # Names only: an import asks this for hundreds of names in a row
+    found = next((i for i, name in db.query(Person.id, Person.name) if norm(name) == wanted), None)
+    return db.get(Person, found) if found else None
 
 
 def spellings_matching(db: Session, search: str) -> list:

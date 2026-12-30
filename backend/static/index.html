@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20261231_money">
-  <script src="/config.js?v=20261231_money"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261231_phone">
+  <script src="/config.js?v=20261231_phone"></script>
   <title>Passbook</title>
 </head>
 <body>
@@ -196,14 +196,32 @@
         </div>
 
         <div class="panel" id="sectionUpload" style="display:none;">
-          <div class="panel-header"><h2 class="panel-title">Import a bank statement</h2></div>
-          <button type="button" class="dropzone" id="fileDropzone" onclick="document.getElementById('statementFileInput').click()">
-            <svg class="dropzone-icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M12 16V4m0 0L8 8m4-4l4 4M4 20h16"/></svg>
-            <span class="strong">Drop a CSV file here</span>
-            <span class="muted">or choose one</span>
-          </button>
-          <input type="file" id="statementFileInput" accept=".csv,.txt,.ofx" style="display:none;" onchange="handleFileSelect(event)">
-          <div id="uploadStatus" style="display:none;"></div>
+          <div class="panel-header">
+            <h2 class="panel-title">Import a bank statement</h2>
+            <span class="muted" id="importStep"></span>
+          </div>
+          <div class="stack" id="importChoose">
+            <p class="muted">See what a statement would add before anything is saved.</p>
+            <div id="importLast" hidden></div>
+            <div>
+              <label class="form-label" for="importAccount">Account the statement is for</label>
+              <select class="input-control" id="importAccount" aria-describedby="importAccountError" onchange="checkStatement()"></select>
+              <p class="form-error" id="importAccountError" role="alert"></p>
+            </div>
+            <div>
+              <span class="form-label" id="importFileLabel">Statement file</span>
+              <button type="button" class="dropzone" id="fileDropzone" aria-labelledby="importFileLabel importFileName" aria-describedby="importFileHelp importFileError" onclick="document.getElementById('statementFileInput').click()">
+                <svg class="dropzone-icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M12 16V4m0 0L8 8m4-4l4 4M4 20h16"/></svg>
+                <span class="strong" id="importFileName">Choose a CSV file</span>
+                <span class="muted" id="importFileHelp">or drop it here. For PDF or Excel, download the statement as CSV from your bank instead.</span>
+              </button>
+              <input type="file" id="statementFileInput" accept=".csv,.tsv,.txt" aria-label="Statement file" hidden onchange="chooseStatement(this.files[0])">
+              <p class="form-error" id="importFileError" role="alert"></p>
+            </div>
+          </div>
+          <p id="uploadStatus" role="status"></p>
+          <div class="stack" id="importPreview" hidden></div>
+          <div class="stack" id="importDone" hidden></div>
         </div>
 
         <!-- Full Transactions Section -->
@@ -903,7 +921,8 @@
 
   <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261231_money"></script>
-  <script src="/people.js?v=20261231_money"></script>
+  <script src="/app.js?v=20261231_phone"></script>
+  <script src="/people.js?v=20261231_phone"></script>
+  <script src="/import.js?v=20261231_phone"></script>
 </body>
 </html>

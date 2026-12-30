@@ -13,6 +13,7 @@ from app.categorizer.types import MOVEMENT_TYPE_VALUES
 from app.core.database import get_db
 from app.models.people import Person
 from app.models.transaction import Transaction
+from app.schemas.amounts import rupees
 from sqlalchemy import case, func
 from sqlalchemy.orm import object_session
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES, is_bank_credit
@@ -497,7 +498,7 @@ def get_transaction(txn_id: int, db: Session = Depends(get_db)):
     return TransactionResponse.from_orm_model(txn)
 
 class SplitRequest(BaseModel):
-    my_share_inr: float
+    my_share_inr: rupees("Your share", zero_ok=True)
     ratio_label: Optional[str] = None  # 1/2 | 1/3 | 1/4 | custom
 
 @router.post("/{txn_id}/split", response_model=TransactionResponse)

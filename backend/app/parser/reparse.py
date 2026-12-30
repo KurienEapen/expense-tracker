@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.services.people import save_guesses
 from app.services.pot import apply_pots
-from app.models.raw_message import RawMessage
+from app.models.raw_message import STATEMENT_ROW, RawMessage
 from app.models.transaction import Transaction
 from app.parser.dedup import find_matching_transaction
 from app.parser.engine import parse_message
@@ -18,6 +18,10 @@ def reparse_raw_message(db: Session, raw: RawMessage) -> Optional[Transaction]:
     Parses a single RawMessage, upserts the corresponding Transaction record,
     and applies multi-tier auto-categorization.
     """
+    # A statement row is not a message: the SMS reader would misread it
+    if raw.app_package == STATEMENT_ROW:
+        return db.query(Transaction).filter(Transaction.raw_message_id == raw.id).first()
+
     from app.categorizer.ignore_service import check_if_message_ignored
     ignored_rule = check_if_message_ignored(db, raw.body, raw.sender)
     if ignored_rule:
