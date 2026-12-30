@@ -78,9 +78,15 @@
 
     <!-- Main Content Stream -->
     <main class="main-content">
-      
+
+      <div id="connectionBar" class="connection-bar" hidden>
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        <span id="connectionText" role="alert"></span>
+        <button type="button" id="connectionRetry" class="btn btn-secondary" onclick="retryConnection()">Try again</button>
+      </div>
+
       <header class="top-bar">
-        <h1 class="top-bar-title" id="pageTitle">Overview</h1>
+        <h1 class="top-bar-title" id="pageTitle" tabindex="-1">Overview</h1>
         <div id="periodBar" class="period-bar">
           <select id="periodSelect" class="input-control" onchange="onPeriodChange()" aria-label="Period">
             <option value="this">This month</option>
@@ -127,7 +133,7 @@
           <section class="panel summary">
             <div class="summary-main">
               <div class="summary-label" id="spendLabel">Spent this month</div>
-              <div class="summary-value" id="valTotalSpend">₹0.00</div>
+              <div class="summary-value" id="valTotalSpend">–</div>
               <div id="budgetBlock">
                 <div class="progress-track"><div class="progress-fill" id="progressBudgetFill" style="width:0%;"></div></div>
                 <div class="summary-budget"><span id="valBudgetRemaining"></span><span id="valBudgetLabel"></span></div>
@@ -136,19 +142,27 @@
             <div class="summary-side">
               <a class="summary-row" href="#review">
                 <span>Need a category</span>
-                <span class="summary-row-value"><strong id="valUnreviewedCount">0</strong> Review →</span>
+                <span class="summary-row-value"><strong id="valUnreviewedCount">–</strong> Review →</span>
               </a>
               <a class="summary-row" href="#people">
                 <span>Owed to you</span>
-                <span class="summary-row-value"><strong id="valNetReceivables">₹0</strong> Balances →</span>
+                <span class="summary-row-value"><strong id="valNetReceivables">–</strong> Balances →</span>
               </a>
             </div>
+          </section>
+
+          <section id="repaymentBanner" class="review-note" aria-label="Possible repayment" hidden>
+            <span id="repaymentText"></span>
+            <span class="review-actions">
+              <button type="button" id="repaymentReview" class="btn btn-secondary">Review<span class="sr-only"> this payment</span></button>
+              <button type="button" class="link" onclick="putOffRepayments()">Not now</button>
+            </span>
           </section>
 
           <div class="column">
             <section class="panel">
               <div class="panel-header"><h2 class="panel-title">By category</h2></div>
-              <div id="categoryBreakdownList" class="stack"><div class="empty">Loading…</div></div>
+              <div id="categoryBreakdownList" class="stack"><div class="empty" data-loader="loadSummaryStats">Loading…</div></div>
             </section>
 
             <section class="panel">
@@ -161,30 +175,23 @@
                   <thead>
                     <tr><th>Merchant</th><th>Category</th><th>Account</th><th>Date</th><th class="num">Amount</th><th></th></tr>
                   </thead>
-                  <tbody id="recentTransactionsTable"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+                  <tbody id="recentTransactionsTable"><tr><td colspan="6" class="empty" data-loader="loadRecentTransactions">Loading…</td></tr></tbody>
                 </table>
               </div>
-              <div class="mobile-txn-list" id="recentTransactionsMobile"></div>
+              <div class="mobile-txn-list" id="recentTransactionsMobile"><div class="empty" data-loader="loadRecentTransactions">Loading…</div></div>
             </section>
           </div>
 
           <div class="column">
             <section class="panel">
               <div class="panel-header"><h2 class="panel-title">By account</h2></div>
-              <div id="issuerBreakdownList"><div class="empty">Loading…</div></div>
+              <div id="issuerBreakdownList"><div class="empty" data-loader="loadSummaryStats">Loading…</div></div>
             </section>
 
             <section class="panel">
               <div class="panel-header"><h2 class="panel-title">Not counted as spending</h2></div>
-              <div id="movementList"></div>
+              <div id="movementList"><div class="empty" data-loader="loadSummaryStats">Loading…</div></div>
             </section>
-
-            <div class="mobile-links">
-              <a class="link" href="#upload">Import statement</a>
-              <a class="link" href="/api/v1/transactions/export/csv" target="_blank">Export CSV</a>
-              <a class="link" href="/companion.apk" download="Passbook.apk">Android app</a>
-              <button type="button" class="link" onclick="toggleDebugMode()">Developer mode</button>
-            </div>
           </div>
         </div>
 
@@ -205,34 +212,38 @@
             <h2 class="panel-title">All transactions</h2>
             <a class="link" href="/api/v1/transactions/export/csv" target="_blank">Export CSV</a>
             <div class="filters">
-              <input type="text" id="searchInput" class="input-control" placeholder="Search merchant, issuer or notes..." oninput="debounceSearch()">
-              <select id="issuerFilter" class="input-control" aria-label="Account" onchange="loadFullTransactions()">
-                <option value="">All accounts</option>
-              </select>
-              <select id="kindFilter" class="input-control" aria-label="Type" onchange="updateCategoryFilter().then(() => loadFullTransactions())">
-                <option value="">All types</option>
-                <option value="spending">Spending</option>
-                <option value="income">Income</option>
-                <option value="Repayments">Repayment</option>
-                <option value="Pass-through">Pass-through</option>
-                <option value="Shared Contribution">Shared contribution</option>
-                <option value="Self Transfer">Own transfer</option>
-                <option value="Card Bill Payment">Card bill payment</option>
-                <option value="Investment">Investment</option>
-                <option value="Cash Withdrawal">Cash withdrawal</option>
-              </select>
-              <select id="categoryFilter" class="input-control" aria-label="Category" onchange="loadFullTransactions()">
-                <option value="">All categories</option>
-              </select>
-              <select id="payeeFilter" class="input-control" aria-label="Paid to or from" onchange="loadFullTransactions()">
-                <option value="">All payees</option>
-                <option value="people">People</option>
-                <option value="businesses">Businesses</option>
-                <option value="unmarked">Not marked</option>
-              </select>
-              <select id="tagFilter" class="input-control" aria-label="Tag" onchange="loadFullTransactions()">
-                <option value="">All tags</option>
-              </select>
+              <input type="text" id="searchInput" class="input-control" aria-label="Search transactions" placeholder="Search merchant, issuer or notes..." oninput="debounceSearch()">
+              <button type="button" id="filtersToggle" class="chip" aria-expanded="false" aria-controls="filterPanel" onclick="toggleFilters()">Filters</button>
+              <div id="filterPanel" hidden>
+                <label><span>Account</span> <select id="issuerFilter" class="input-control" aria-label="Account" onchange="loadFullTransactions()">
+                  <option value="">All accounts</option>
+                </select></label>
+                <label><span>Type</span> <select id="kindFilter" class="input-control" aria-label="Type" onchange="updateCategoryFilter().then(() => loadFullTransactions())">
+                  <option value="">All types</option>
+                  <option value="spending">Spending</option>
+                  <option value="income">Income</option>
+                  <option value="Repayments">Repayment</option>
+                  <option value="Pass-through">Pass-through</option>
+                  <option value="Shared Contribution">Shared contribution</option>
+                  <option value="Self Transfer">Own transfer</option>
+                  <option value="Card Bill Payment">Card bill payment</option>
+                  <option value="Investment">Investment</option>
+                  <option value="Cash Withdrawal">Cash withdrawal</option>
+                </select></label>
+                <label><span>Category</span> <select id="categoryFilter" class="input-control" aria-label="Category" onchange="loadFullTransactions()">
+                  <option value="">All categories</option>
+                </select></label>
+                <label><span>Paid to or from</span> <select id="payeeFilter" class="input-control" aria-label="Paid to or from" onchange="loadFullTransactions()">
+                  <option value="">All payees</option>
+                  <option value="people">People</option>
+                  <option value="businesses">Businesses</option>
+                  <option value="unmarked">Not marked</option>
+                </select></label>
+                <label><span>Tag</span> <select id="tagFilter" class="input-control" aria-label="Tag" onchange="loadFullTransactions()">
+                  <option value="">All tags</option>
+                </select></label>
+              </div>
+              <span id="filterNames" class="muted"></span>
               <button type="button" id="clearFilters" class="link" onclick="clearFilters()" hidden>Clear filters</button>
             </div>
           </div>
@@ -255,6 +266,7 @@
             <label>To <input type="date" id="txTo" class="input-control" onchange="pickDates()"></label>
           </div>
           <div class="tx-totals" id="txTotals" aria-live="polite"></div>
+          <p id="txStale" class="form-error"></p>
 
           <div class="table-container desktop-table-view">
             <table class="data-table">
@@ -269,11 +281,11 @@
                 </tr>
               </thead>
               <tbody id="fullTransactionsTable">
-                <tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:24px;">Loading full transaction history...</td></tr>
+                <tr><td colspan="6" class="empty" data-loader="loadFullTransactions">Loading…</td></tr>
               </tbody>
             </table>
           </div>
-          <div class="mobile-txn-list" id="fullTransactionsMobile"></div>
+          <div class="mobile-txn-list" id="fullTransactionsMobile"><div class="empty" data-loader="loadFullTransactions">Loading…</div></div>
           <button id="loadMoreBtn" class="btn btn-secondary" style="display:none; margin-top:12px;" onclick="loadFullTransactions(true)">Load more</button>
         </div>
 
@@ -283,14 +295,14 @@
             <label for="trendMonth">Month</label>
             <select id="trendMonth" class="input-control" onchange="loadAnalyticsTrends(this.value)"></select>
           </div>
-          <div id="trendEmpty" class="panel empty" hidden>No spending recorded yet.</div>
+          <div id="trendEmpty" class="panel empty" data-loader="loadAnalyticsTrends" hidden>No spending recorded yet.</div>
           <div id="trendBody" class="trends">
-            <div class="trend-tiles" id="trendTiles"></div>
+            <div class="trend-tiles" id="trendTiles"><div class="empty" data-loader="loadAnalyticsTrends">Loading…</div></div>
             <p class="trend-note" id="trendNote" hidden></p>
 
             <section class="panel">
               <div class="panel-header"><h2 class="panel-title">Spending so far, day by day</h2></div>
-              <div id="trendDaily"></div>
+              <div id="trendDaily"><div class="empty" data-loader="loadAnalyticsTrends">Loading…</div></div>
             </section>
 
             <section class="panel">
@@ -298,23 +310,23 @@
                 <h2 class="panel-title">Each month by category</h2>
                 <label class="trend-check"><input type="checkbox" id="trendShowUncat" checked onchange="renderTrendMonths()"> Show Uncategorized</label>
               </div>
-              <div id="trendMonths"></div>
+              <div id="trendMonths"><div class="empty" data-loader="loadAnalyticsTrends">Loading…</div></div>
             </section>
 
             <div class="trend-columns">
               <section class="panel">
                 <div class="panel-header"><h2 class="panel-title">Change by category</h2></div>
-                <div id="trendChange"></div>
+                <div id="trendChange"><div class="empty" data-loader="loadAnalyticsTrends">Loading…</div></div>
               </section>
               <section class="panel">
                 <div class="panel-header"><h2 class="panel-title">Top merchants</h2></div>
-                <div id="trendMerchants"></div>
+                <div id="trendMerchants"><div class="empty" data-loader="loadAnalyticsTrends">Loading…</div></div>
               </section>
             </div>
 
             <section class="panel">
               <div class="panel-header"><h2 class="panel-title">Spent or only moved</h2></div>
-              <div id="trendMoved"></div>
+              <div id="trendMoved"><div class="empty" data-loader="loadAnalyticsTrends">Loading…</div></div>
             </section>
           </div>
         </div>
@@ -338,7 +350,7 @@
             </form>
 
             <div id="categoryBudgetsList" style="display:flex; flex-direction:column; gap:12px; margin-top:8px;">
-              <div style="color:var(--text-muted);">Loading budgets...</div>
+              <div class="muted" data-loader="loadBudgets">Loading…</div>
             </div>
           </div>
 
@@ -360,7 +372,7 @@
 
             <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-top:8px;">Active Categorization Rules</div>
             <div id="merchantRulesList" style="display:flex; flex-direction:column; gap:8px;">
-              <div style="color:var(--text-muted);">Loading rules...</div>
+              <div class="muted" data-loader="loadMerchantRules">Loading…</div>
             </div>
           </div>
 
@@ -374,7 +386,7 @@
               </select></label>
               <button type="submit" class="btn btn-primary">Add</button>
             </form>
-            <div id="potList" class="stack"></div>
+            <div id="potList" class="stack"><div class="muted" data-loader="loadPots">Loading…</div></div>
           </div>
 
           <!-- Category Manager Panel -->
@@ -397,7 +409,7 @@
 
             <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-top:16px; margin-bottom:8px;">All Available Categories</div>
             <div id="categoryCatalogList" style="display:flex; flex-wrap:wrap; gap:8px;">
-              <div style="color:var(--text-muted);">Loading categories...</div>
+              <div class="muted" data-loader="loadCategoryCatalog">Loading…</div>
             </div>
           </div>
 
@@ -407,14 +419,14 @@
         <div class="panel" id="sectionReview" style="display:none;">
           <div class="panel-header">
             <h2 class="panel-title">Needs a category</h2>
-            <span id="reviewQueueBadge" class="status-pill status-pending">0 Pending</span>
+            <span id="reviewQueueBadge" class="status-pill status-pending">–</span>
           </div>
           <div style="font-size:13px; color:var(--text-secondary);">
             Open a merchant to choose its category. Tick Remember if it is always the same.
           </div>
           
           <div id="unreviewedCardsContainer">
-            <div style="color:var(--text-muted); text-align:center; padding:32px;">Loading review queue...</div>
+            <div class="empty" data-loader="loadUnreviewedQueue">Loading…</div>
           </div>
         </div>
 
@@ -430,7 +442,7 @@
             <button type="button" class="chip" onclick="clearTicked()">Clear</button>
             <button type="button" id="mergeButton" class="btn btn-primary" onclick="openMergeTicked()">Merge</button>
           </div>
-          <div id="namesList"><div class="empty">Loading…</div></div>
+          <div id="namesList"><div class="empty" data-loader="loadNames">Loading…</div></div>
           <details id="mergeHistory" hidden>
             <summary>Recent merges</summary>
             <div id="mergeHistoryList"></div>
@@ -445,13 +457,13 @@
               <button type="button" class="btn btn-primary" onclick="openFriendPaidDialog()">A friend paid</button>
             </div>
           </div>
-          <div id="peopleList"><div class="empty">Loading…</div></div>
+          <div id="peopleList"><div class="empty" data-loader="loadPeople">Loading…</div></div>
 
           <div class="panel-header">
             <h3 class="panel-title">Waiting to come back <span id="passTotal" class="muted"></span></h3>
             <button type="button" class="chip" onclick="openEarlierDialog()">Add an earlier payment</button>
           </div>
-          <div id="passList"></div>
+          <div id="passList"><div class="empty" data-loader="loadWaiting">Loading…</div></div>
         </div>
 
         <!-- Trips & Tags Section -->
@@ -573,44 +585,88 @@
                 </tr>
               </thead>
               <tbody id="tagsTableBody">
-                <tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px;">Loading trips and tags...</td></tr>
+                <tr><td colspan="7" class="empty" data-loader="loadTripsAndTags">Loading…</td></tr>
               </tbody>
             </table>
           </div>
-          <div class="mobile-txn-list" id="tagsMobileList"></div>
+          <div class="mobile-txn-list" id="tagsMobileList"><div class="empty" data-loader="loadTripsAndTags">Loading…</div></div>
         </div>
 
       </div>
     </main>
 
-    <nav class="mobile-nav">
-      <button type="button" class="mobile-nav-item active" id="mobNavDashboard" onclick="showSection('dashboard')">
-        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+    <nav class="mobile-nav" aria-label="Main">
+      <a class="mobile-nav-item active" href="#dashboard" onclick="showSection('dashboard'); return false">
+        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
         Overview
-      </button>
-      <button type="button" class="mobile-nav-item" id="mobNavTransactions" onclick="showSection('transactions')">
-        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
-        Activity
-      </button>
-      <button type="button" class="mobile-nav-item" id="mobNavReview" onclick="showSection('review')">
-        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+      </a>
+      <a class="mobile-nav-item" href="#transactions" onclick="showSection('transactions'); return false">
+        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+        Transactions
+      </a>
+      <a class="mobile-nav-item" href="#review" id="mobNavReview" onclick="showSection('review'); return false">
+        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
         Review
         <span id="mobileReviewCount" class="mobile-count" style="display:none;"></span>
-      </button>
-      <button type="button" class="mobile-nav-item" id="mobNavAnalytics" onclick="showSection('analytics')">
-        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-        Trends
-      </button>
-      <button type="button" class="mobile-nav-item" id="mobNavTags" onclick="showSection('tags')">
-        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
-        Trips
-      </button>
-      <button type="button" class="mobile-nav-item" id="mobNavBudgets" onclick="showSection('budgets')">
-        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        Budgets
+      </a>
+      <a class="mobile-nav-item" href="#people" onclick="showSection('people'); return false">
+        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 20h5v-2a3 3 0 00-5.36-1.86M17 20H7m10 0v-2c0-.66-.13-1.28-.36-1.86M7 20H2v-2a3 3 0 015.36-1.86M7 20v-2c0-.66.13-1.28.36-1.86m0 0a5 5 0 019.28 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        Owed
+      </a>
+      <button type="button" class="mobile-nav-item" id="mobNavMore" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreSheet" onclick="openMore()">
+        <svg class="mobile-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z"/></svg>
+        More
       </button>
     </nav>
 
+  </div>
+
+  <!-- Phone: the pages and tools that do not fit in the bottom bar -->
+  <div id="moreSheet" class="modal-backdrop" style="display:none;" onclick="if (event.target === this) closeMore()">
+    <div class="modal-dialog-card sheet" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="moreTitle">
+      <div class="panel-header">
+        <h2 class="panel-title" id="moreTitle">More</h2>
+        <button type="button" class="btn-icon-only" aria-label="Close" onclick="closeMore()">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <nav class="nav-group" aria-label="More pages">
+        <a class="nav-item" href="#names" onclick="closeMore('names'); return false">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M19 15v6M16 18h6"/></svg>
+          Names
+        </a>
+        <a class="nav-item" href="#analytics" onclick="closeMore('analytics'); return false">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+          Trends
+        </a>
+        <a class="nav-item" href="#tags" onclick="closeMore('tags'); return false">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+          Trips &amp; tags
+        </a>
+        <a class="nav-item" href="#budgets" onclick="closeMore('budgets'); return false">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          Budgets &amp; rules
+        </a>
+      </nav>
+      <nav class="nav-group nav-group-foot" aria-label="Tools">
+        <a class="nav-item" href="#upload" onclick="closeMore('upload'); return false">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+          Import statement
+        </a>
+        <a class="nav-item" href="/api/v1/transactions/export/csv" target="_blank" onclick="closeMore()">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Export CSV
+        </a>
+        <a class="nav-item" href="/companion.apk" download="Passbook.apk" onclick="closeMore()">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          Android app
+        </a>
+        <button class="nav-item" type="button" onclick="toggleDebugMode(); closeMore()">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+          Developer mode <span id="moreDebugState" class="debug-badge-pill">OFF</span>
+        </button>
+      </nav>
+    </div>
   </div>
 
   <!-- Anchored Tag Popover (Non-modal, inline attached) -->
