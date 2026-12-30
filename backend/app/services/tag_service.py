@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import datetime, time, timezone
 from typing import List, Optional, Union, Dict, Any
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -7,11 +7,18 @@ from app.models.tag import Tag, TagExclusion, transaction_tags
 from app.models.transaction import Transaction
 from app.services.spend import IST, is_spend, spend_paise
 
+def _india_time(moment: Optional[datetime]) -> Optional[datetime]:
+    if moment is None or moment.tzinfo is None:
+        return moment
+    return moment.astimezone(timezone.utc).replace(tzinfo=None) + IST
+
 def normalize_date_range(start_date: Optional[datetime], end_date: Optional[datetime]):
     """
     Ensures start_date begins at 00:00:00 and end_date ends at 23:59:59
-    if only dates or zeroed times were provided.
+    if only dates or zeroed times were provided. Trip dates are kept as the clock
+    in India shows them, so a time sent with a zone is converted first.
     """
+    start_date, end_date = _india_time(start_date), _india_time(end_date)
     if start_date and start_date.time() == time(0, 0):
         start_date = datetime.combine(start_date.date(), time(0, 0, 0))
     if end_date and end_date.time() == time(0, 0):

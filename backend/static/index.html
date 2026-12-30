@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20261230_short">
-  <script src="/config.js?v=20261230_short"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261231_money">
+  <script src="/config.js?v=20261231_money"></script>
   <title>Passbook</title>
 </head>
 <body>
@@ -351,7 +351,7 @@
             
             <!-- Create Rule Form -->
             <form onsubmit="handleCreateRule(event)" style="display:flex; flex-direction:column; gap:10px; padding:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
-              <input type="text" id="rulePatternInput" class="input-control" placeholder="Merchant Substring (e.g. Instamart)" required>
+              <input type="text" id="rulePatternInput" class="input-control" placeholder="Exact name (e.g. Instamart)" required>
               <select id="ruleCategorySelect" class="input-control" required>
                 <option value="">Map To Category</option>
               </select>
@@ -847,7 +847,7 @@
 
   <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261230_short"></script>
-  <script src="/people.js?v=20261230_short"></script>
+  <script src="/app.js?v=20261231_money"></script>
+  <script src="/people.js?v=20261231_money"></script>
 </body>
 </html>

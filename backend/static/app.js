@@ -1325,11 +1325,17 @@ async function handleCreateRule(e) {
     });
 
     if (res.ok) {
+      const rule = await res.json();
+      const entries = n => `${n} earlier ${n === 1 ? 'entry' : 'entries'}`;
+      showToast(rule.matched_count
+        ? `Rule saved. ${entries(rule.updated_count)} changed; any you filed yourself stay as they are.`
+        : `Rule saved, but no entry has exactly the name "${merchant_pattern}" yet.`, rule.matched_count ? 'success' : 'info');
       patternInput.value = '';
       categorySelect.value = '';
       loadMerchantRules();
       loadSummaryStats();
       loadRecentTransactions();
+      loadUnreviewedQueue();
     }
   } catch (err) {
     console.error('Failed to create merchant rule:', err);
@@ -1651,8 +1657,8 @@ async function checkActiveTripBanner() {
       const nameEl = document.getElementById('activeTripName');
       if (nameEl) nameEl.textContent = currentActiveTrip.name;
       
-      const startStr = currentActiveTrip.start_date ? new Date(currentActiveTrip.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' }) : '';
-      const endStr = currentActiveTrip.end_date ? new Date(currentActiveTrip.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' }) : '';
+      const startStr = currentActiveTrip.start_date ? tripTime(currentActiveTrip.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' }) : '';
+      const endStr = currentActiveTrip.end_date ? tripTime(currentActiveTrip.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' }) : '';
       const totalSpendFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(currentActiveTrip.total_spend_inr || 0);
 
       const datesEl = document.getElementById('activeTripDates');
@@ -1742,8 +1748,8 @@ function renderTagTableRow(tag) {
   // Date window
   let windowHtml = '<span style="font-size:12px; color:var(--text-muted);">Standard Tag</span>';
   if (tag.start_date && tag.end_date) {
-    const startStr = new Date(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
-    const endStr = new Date(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
+    const startStr = tripTime(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+    const endStr = tripTime(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
     windowHtml = `
       <div style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--text-secondary); font-family:var(--font-mono);">
         ${SVG_ICONS.calendar}
@@ -1758,8 +1764,8 @@ function renderTagTableRow(tag) {
     statusHtml = `<span class="status-pill status-cleared"><span class="pulse-dot"></span> Live Trip</span>`;
   } else if (tag.start_date && tag.end_date) {
     const now = new Date();
-    const start = new Date(tag.start_date);
-    const end = new Date(tag.end_date);
+    const start = tripTime(tag.start_date);
+    const end = tripTime(tag.end_date);
     if (now < start) {
       statusHtml = `<span class="status-pill status-pending">Scheduled</span>`;
     } else if (now > end) {
@@ -1825,8 +1831,8 @@ function renderTagMobileCard(tag) {
 
   let dateStr = 'Standard Tag';
   if (tag.start_date && tag.end_date) {
-    const startStr = new Date(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
-    const endStr = new Date(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+    const startStr = tripTime(tag.start_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+    const endStr = tripTime(tag.end_date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
     dateStr = `${startStr} – ${endStr}`;
   }
 
@@ -1966,6 +1972,9 @@ function selectTagColor(btn) {
   document.getElementById('tagFormColor').value = btn.getAttribute('data-color');
 }
 
+// Trip dates are stored as the clock in India shows them, with no zone written
+const tripTime = value => new Date(value + '+05:30');
+
 async function handleSaveTag(event) {
   event.preventDefault();
 
@@ -1983,8 +1992,8 @@ async function handleSaveTag(event) {
     icon,
     color,
     description: description || null,
-    start_date: startDate ? new Date(startDate + 'T00:00:00').toISOString() : null,
-    end_date: endDate ? new Date(endDate + 'T23:59:59').toISOString() : null,
+    start_date: startDate ? startDate + 'T00:00:00' : null,
+    end_date: endDate ? endDate + 'T23:59:59' : null,
     auto_tag_active: autoTagActive,
     apply_to_existing: true
   };
@@ -2075,23 +2084,17 @@ function closeConfirmDialog(event) {
 // --- Repayment Dialog & Review Functions ---
 let currentRepaymentTxn = null;
 
-function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
-  let counterparty = counterpartyOpt;
-  let amountInr = amountInrOpt;
-
-  if (!counterparty || amountInr === undefined) {
-    const t = (recentTxnsCache || []).concat(allTxnsCache || []).find(x => x.id === txnId);
-    if (t) {
-      counterparty = t.counterparty || t.merchant_clean || 'Sender';
-      amountInr = t.amount_inr;
-    } else {
-      counterparty = counterparty || 'Friend';
-      amountInr = amountInr || 0;
-    }
-  }
+function promptRepaymentModal(txnId) {
+  const t = recentTxnsCache.concat(allTxnsCache, unreviewedCache).find(x => x.id === txnId);
+  if (!t) return showToast('That payment is no longer in the list. Refresh the page.', 'danger');
+  const counterparty = t.counterparty || t.merchant_clean || 'Unknown';
+  const amountInr = t.amount_inr;
+  // Whose balance changes. A shared first name is only a guess, so it is asked outright
+  const person = t.repayment_person_name || counterparty;
+  const guess = t.repayment_person_name && !t.repayment_confirmed;
 
   // Money you send settles what you owe; money received settles what they owe
-  const paid = (recentTxnsCache || []).concat(allTxnsCache || [], unreviewedCache || []).find(x => x.id === txnId)?.transaction_type === 'debit';
+  const paid = t.transaction_type === 'debit';
   currentRepaymentTxn = { id: txnId, counterparty, amountInr };
   const modal = document.getElementById('repaymentDialog');
   const title = document.getElementById('repaymentDialogTitle');
@@ -2103,7 +2106,7 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
 
   const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amountInr);
 
-  title.textContent = `Repayment ${paid ? 'to' : 'from'} ${counterparty}?`;
+  title.textContent = `Repayment ${paid ? 'to' : 'from'} ${person}?`;
   body.innerHTML = `
     <div style="display:flex; flex-direction:column; gap:12px;">
       <div style="display:flex; align-items:center; justify-content:space-between; padding:12px; background:var(--bg-app); border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
@@ -2116,10 +2119,12 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
         </div>
       </div>
       <p style="margin:0; font-size:13px; color:var(--text-secondary); line-height:1.5;">
-        You ${paid ? 'sent' : 'received'} <strong>${formattedAmount}</strong> ${paid ? 'to' : 'from'} <strong>${escapeHtml(counterparty)}</strong>. Does it settle what ${paid ? 'you owe them' : 'they owe you'}?
+        You ${paid ? 'sent' : 'received'} <strong>${formattedAmount}</strong> ${paid ? 'to' : 'from'} <strong>${escapeHtml(counterparty)}</strong>. ${guess
+          ? `Only the first name matches. Is this <strong>${escapeHtml(person)}</strong>, ${paid ? 'whom you owe' : 'who owes you'}?`
+          : `Does it settle what ${paid ? `you owe ${escapeHtml(person)}` : `${escapeHtml(person)} owes you`}?`}
       </p>
       <div style="font-size:12px; color:var(--text-muted); padding:8px 10px; background:var(--accent-soft); border-radius:var(--radius-sm);">
-        Confirming updates the balance, and this is not counted as ${paid ? 'spending' : 'income'}.
+        Confirming updates ${escapeHtml(person)}'s balance, and this is not counted as ${paid ? 'spending' : 'income'}.
       </div>
     </div>
   `;
@@ -2128,17 +2133,13 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
     try {
       confirmBtn.disabled = true;
       confirmBtn.textContent = 'Recording...';
-      const res = await fetch(`/api/v1/transactions/${txnId}/repayment`, { method: 'POST' });
-      if (!res.ok) throw new Error('Failed to mark repayment');
+      await api(`/transactions/${txnId}/repayment`, { person_id: t.repayment_person_id });
       closeRepaymentDialog();
-      showToast(`Marked ${formattedAmount} from ${counterparty} as Repayment`, 'success');
+      showToast(`Marked ${formattedAmount} ${paid ? 'to' : 'from'} ${person} as Repayment`, 'success');
       await loadSummaryStats();
       await loadRecentTransactions();
       await loadFullTransactions();
-      const revSec = document.getElementById('sectionReviewQueue');
-      if (revSec && revSec.style.display !== 'none') {
-        await loadUnreviewedQueue();
-      }
+      await loadUnreviewedQueue();
     } catch (e) {
       showToast('Error marking repayment: ' + e.message, 'danger');
     } finally {
@@ -2155,10 +2156,7 @@ function promptRepaymentModal(txnId, counterpartyOpt, amountInrOpt) {
       showToast('Kept as standard personal transfer.', 'info');
       await loadRecentTransactions();
       await loadFullTransactions();
-      const revSec = document.getElementById('sectionReviewQueue');
-      if (revSec && revSec.style.display !== 'none') {
-        await loadUnreviewedQueue();
-      }
+      await loadUnreviewedQueue();
     } catch (e) {
       closeRepaymentDialog();
     } finally {
@@ -2184,7 +2182,7 @@ function checkAndPromptRepayment(items) {
   if (pendingRepay) {
     promptedRepayTxnIds.add(pendingRepay.id);
     setTimeout(() => {
-      promptRepaymentModal(pendingRepay.id, pendingRepay.counterparty || pendingRepay.merchant_clean || 'Friend', pendingRepay.amount_inr);
+      promptRepaymentModal(pendingRepay.id);
     }, 400);
   }
 }

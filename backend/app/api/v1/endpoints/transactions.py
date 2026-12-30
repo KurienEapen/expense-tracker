@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.categorizer.types import MOVEMENT_TYPE_VALUES
 from app.core.database import get_db
+from app.models.people import Person
 from app.models.transaction import Transaction
 from sqlalchemy import case, func
 from sqlalchemy.orm import object_session
@@ -46,6 +47,10 @@ class TransactionResponse(BaseModel):
     reimbursable_inr: float = 0.0
     split_ratio_label: Optional[str] = None
     is_repayment_candidate: bool = False
+    # Whose balance a repayment would change; unconfirmed when only the first name agrees
+    repayment_person_id: Optional[int] = None
+    repayment_person_name: Optional[str] = None
+    repayment_confirmed: bool = False
     counterparty: Optional[str] = None
     person_id: Optional[int] = None
     person_name: Optional[str] = None  # the chosen name, when the bank name is a known one
@@ -69,14 +74,14 @@ class TransactionResponse(BaseModel):
         raw_body_text = t.raw_message.body if t.raw_message else ""
         counterparty = t.merchant_clean or extract_counterparty(raw_body_text)
         is_self = is_self_account_transfer(counterparty, raw_body_text)
-        is_repay_cand = False
+        settles, settles_confirmed = None, False
         session = object_session(t)
         if (session and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
                 and not is_bank_credit(raw_body_text, t.transaction_type) and counterparty and not is_self
                 # a category picked by hand has already answered the question
-                and t.review_source not in ("user", "user_dismissed_repayment")
-                and open_person_for(session, t, counterparty)):
-            is_repay_cand = True
+                and t.review_source not in ("user", "user_dismissed_repayment")):
+            settles, settles_confirmed = open_person_for(session, t, counterparty)
+        is_repay_cand = settles is not None
 
         my_share = (t.my_share_paise / 100.0) if getattr(t, 'my_share_paise', None) is not None else (t.amount_paise / 100.0)
         reimbursable = (getattr(t, 'reimbursable_paise', 0) or 0) / 100.0
@@ -109,6 +114,9 @@ class TransactionResponse(BaseModel):
             reimbursable_inr=reimbursable,
             split_ratio_label=getattr(t, 'split_ratio_label', None),
             is_repayment_candidate=is_repay_cand,
+            repayment_person_id=settles.id if settles else None,
+            repayment_person_name=settles.name if settles else None,
+            repayment_confirmed=settles_confirmed,
             counterparty=counterparty,
             person_id=person.id if person else None,
             person_name=person.name if person else None,
@@ -540,14 +548,19 @@ def unsplit_transaction(
     db.refresh(txn)
     return TransactionResponse.from_orm_model(txn)
 
+class RepaymentRequest(BaseModel):
+    person_id: Optional[int] = None  # who the user was shown and agreed to
+
+
 @router.post("/{txn_id}/repayment", response_model=TransactionResponse)
 def mark_transaction_as_repayment(
     txn_id: int,
+    payload: Optional[RepaymentRequest] = None,
     db: Session = Depends(get_db)
 ):
     """
-    Marks an inbound transfer / credit as a repayment for shared group expenses.
-    Updates category to Repayments and recalculates group receivables pool.
+    Marks money to or from a friend as a repayment and moves that person's balance.
+    Without person_id only an exact name is booked: a shared first name is refused.
     """
     txn = db.query(Transaction).filter(Transaction.id == txn_id).first()
     if not txn:
@@ -561,8 +574,20 @@ def mark_transaction_as_repayment(
     if not txn.merchant_clean:
         txn.merchant_clean = cp
 
-    person = people.open_person_for(db, txn, cp)
-    if person and not people.is_linked(db, txn.id):
+    if people.is_linked(db, txn.id):
+        return TransactionResponse.from_orm_model(txn)  # a second tap
+    if payload and payload.person_id:
+        person, confirmed = db.get(Person, payload.person_id), True
+        if not person or person.kind == "business":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such person")
+    else:
+        person, confirmed = people.open_person_for(db, txn, cp)
+    if person and not confirmed:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"The bank says {cp}. Confirm that this is {person.name} first.")
+    if person:
         people.record_payment(db, person, txn)
     elif txn.transaction_type == "credit":
         txn.category = "Repayments"

@@ -96,10 +96,13 @@ def ingest_message(
 
     # Money moving to or from someone who has an open balance may settle it
     is_repayment_candidate = False
+    settles = None
     counterparty = None
     if txn and txn.category not in NON_SPEND_CATEGORIES and not is_bank_credit(raw_message.body, txn.transaction_type):
         cp = extract_counterparty(raw_message.body) or txn.merchant_clean
-        if cp and not is_self_account_transfer(cp, raw_message.body) and open_person_for(db, txn, cp):
+        if cp and not is_self_account_transfer(cp, raw_message.body):
+            settles, _ = open_person_for(db, txn, cp)
+        if settles:
             is_repayment_candidate = True
             is_split_candidate = False
             counterparty = cp
@@ -124,6 +127,8 @@ def ingest_message(
         needs_review=ask,
         is_split_candidate=is_split_candidate,
         is_repayment_candidate=is_repayment_candidate,
+        repayment_person_id=settles.id if settles else None,
+        repayment_person_name=settles.name if settles else None,
         counterparty=counterparty,
         transaction_type=txn.transaction_type if txn else None,
         merchant=txn.merchant_clean if txn else None,

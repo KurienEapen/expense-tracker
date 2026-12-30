@@ -70,7 +70,7 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
                     } else lastGps ?: lastNet
 
                     if (bestLocation != null) {
-                        locationJson = """{"lat": ${bestLocation.latitude}, "lng": ${bestLocation.longitude}}"""
+                        locationJson = locationJson(bestLocation.latitude, bestLocation.longitude)
                         Log.d(TAG, "Captured location coordinates: ${bestLocation.latitude}, ${bestLocation.longitude}")
                     }
                 }
@@ -106,6 +106,9 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "SmsReceiver"
+
+        /** The server's names for these fields: a different one makes it drop the location. */
+        fun locationJson(lat: Double, lon: Double): String = """{"lat": $lat, "lon": $lon}"""
 
         fun isFinancialSms(body: String): Boolean {
             val lower = body.lowercase()

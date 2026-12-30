@@ -15,8 +15,10 @@ def dismiss_as_non_transactional(db: Session, txn_id: int) -> Optional[Transacti
     txn = db.query(Transaction).filter(Transaction.id == txn_id).first()
     if not txn:
         return None
+    from app.services.people import clear_shares  # here, to avoid an import loop
     txn.status = "ignored"
-    # Nobody owes anything on an entry that does not count
+    # Nobody owes anything on an entry that does not count, or has paid for it
+    clear_shares(db, txn)
     for entry in db.query(BalanceEntry).filter(BalanceEntry.txn_id == txn.id):
         db.delete(entry)
     txn.split_state = None

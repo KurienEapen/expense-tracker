@@ -89,7 +89,11 @@ class CategoryActionReceiver : BroadcastReceiver() {
                         }
                     }
                     ACTION_MARK_REPAYMENT -> {
-                        val reqBody = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+                        val json = JsonObject().apply {
+                            val personId = intent.getIntExtra(EXTRA_PERSON_ID, -1)
+                            if (personId > 0) addProperty("person_id", personId)
+                        }
+                        val reqBody = json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                         val request = Request.Builder()
                             .url("$serverUrl/api/v1/transactions/$txnId/repayment")
                             .post(reqBody)
@@ -137,6 +141,7 @@ class CategoryActionReceiver : BroadcastReceiver() {
         const val EXTRA_CATEGORY = "extra_category"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
         const val EXTRA_ACTION_TYPE = "extra_action_type"
+        const val EXTRA_PERSON_ID = "extra_person_id"
         const val EXTRA_AMOUNT_INR = "extra_amount_inr"
 
         const val ACTION_CATEGORIZE = "categorize"
