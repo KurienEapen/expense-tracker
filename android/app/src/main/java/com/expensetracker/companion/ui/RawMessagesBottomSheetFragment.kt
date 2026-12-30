@@ -9,6 +9,7 @@ import android.widget.ArrayAdapter
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.expensetracker.companion.R
+import com.expensetracker.companion.data.Categories
 import com.expensetracker.companion.data.PreferencesManager
 import com.expensetracker.companion.data.model.RawMessageItem
 import com.expensetracker.companion.databinding.BottomSheetRawMessagesBinding
@@ -47,19 +48,7 @@ class RawMessagesBottomSheetFragment : BottomSheetDialogFragment() {
 
     private var filterUnparsedOnly = true
 
-    private val categories = arrayOf(
-        "Food & Dining",
-        "Grocery",
-        "Shopping & E-Commerce",
-        "Travel & Commute",
-        "Fuel",
-        "Bills & Utilities",
-        "Entertainment & Subscriptions",
-        "Health & Medical",
-        "Loans",
-        "Transfers",
-        "Other"
-    )
+    private val categories get() = Categories.current.spending.toTypedArray()
 
     override fun onCreateView(
         inflater: LayoutInflater,

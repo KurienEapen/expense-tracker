@@ -8,6 +8,9 @@ from app.core.database import get_db
 from app.models.transaction import Transaction
 from app.api.v1.endpoints.transactions import TransactionResponse
 from app.categorizer.catalog import MERCHANT_CATEGORY_CATALOG, all_categories
+from app.categorizer.types import type_options
+from app.services.people import is_linked
+from app.services.spend import IST
 from app.categorizer.service import (
     learn_and_categorize,
     assign_category,
@@ -43,6 +46,12 @@ class CustomCategoryResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+@router.get("/types")
+def get_types(db: Session = Depends(get_db)):
+    """The type and category choices, for both the website and the phone app."""
+    return type_options(get_category_catalog(db))
+
 
 @router.get("/catalog", response_model=List[str])
 def get_category_catalog(db: Session = Depends(get_db)):
@@ -172,6 +181,7 @@ def submit_category(
 class AssignRequest(BaseModel):
     category: str
     apply_to_others: bool = False
+    other_ids: Optional[List[int]] = None  # only these, when the user picks some
     remember: bool = False
 
 
@@ -186,7 +196,16 @@ def _find(db: Session, txn_id: int) -> Transaction:
 def count_same_merchant(txn_id: int, db: Session = Depends(get_db)):
     """How many other entries a change could also apply to, and what was picked last time."""
     txn = _find(db, txn_id)
-    return {"count": len(same_merchant_entries(db, txn)), "suggestion": suggested_category(db, txn)}
+    others = sorted(same_merchant_entries(db, txn), key=lambda t: t.transacted_at_utc, reverse=True)
+    return {
+        "count": len(others), "suggestion": suggested_category(db, txn),
+        "entries": [{
+            "id": t.id, "date": (t.transacted_at_utc + IST).date().isoformat(),
+            "amount_inr": t.amount_paise / 100.0, "transaction_type": t.transaction_type,
+            "category": t.category or "Uncategorized", "account": t.issuer,
+            "message": t.raw_message.body if t.raw_message else None,
+        } for t in others],
+    }
 
 
 @router.post("/{txn_id}/assign", response_model=List[TransactionResponse])
@@ -194,8 +213,10 @@ def assign(txn_id: int, payload: AssignRequest, db: Session = Depends(get_db)):
     """Changes the category or type of an entry from the transactions list."""
     if not payload.category.strip():
         raise HTTPException(status_code=422, detail="Category is required")
+    if is_linked(db, txn_id):
+        raise HTTPException(status_code=409, detail="This repayment is linked to a person. Undo it on the Owed page first.")
     changed = assign_category(db, _find(db, txn_id), payload.category,
-                              payload.apply_to_others, payload.remember)
+                              payload.apply_to_others, payload.remember, payload.other_ids)
     return [TransactionResponse.from_orm_model(t) for t in changed]
 
 

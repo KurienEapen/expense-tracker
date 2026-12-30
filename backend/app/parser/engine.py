@@ -83,6 +83,8 @@ def parse_with_template(
     if "merchant" in groups and groups["merchant"] <= len(match.groups()):
         merchant_raw = match.group(groups["merchant"])
         merchant_clean_val = clean_merchant(merchant_raw)
+    if t_def.merchant_name:
+        merchant_raw = merchant_clean_val = t_def.merchant_name
 
     # 4. Date extraction
     transacted_at = received_at or datetime.utcnow()
@@ -180,6 +182,9 @@ def parse_with_fallback(
         status="settled",
     )
 
+_OFFER = re.compile(r"(?:₹|Rs\.?\s?)\s?[\d,]+\s+off\b", re.I)
+_MOVED = re.compile(r"\b(?:debited|credited|spent|withdrawn|paid you|sent)\b", re.I)
+
 def parse_message(
     sender: str,
     body: str,
@@ -193,6 +198,9 @@ def parse_message(
     4. Return None if not a financial transaction message (e.g. OTP, promo).
     """
     if non_transaction_reason(body):
+        return None
+    # "Grab ₹300 OFF" is an advertisement unless money actually moved
+    if _OFFER.search(body) and not _MOVED.search(body):
         return None
 
     registry = get_registry()

@@ -18,10 +18,13 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.expensetracker.companion.R
 import com.expensetracker.companion.data.PreferencesManager
+import com.expensetracker.companion.data.Bill
 import com.expensetracker.companion.data.ReviewApi
+import com.expensetracker.companion.data.SplitApi
 import com.expensetracker.companion.data.model.UnreviewedTransaction
 import com.expensetracker.companion.receiver.CategoryActionReceiver
 import com.expensetracker.companion.ui.ReviewActivity
+import com.expensetracker.companion.ui.SplitActivity
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -50,6 +53,28 @@ object Reminder {
         } else {
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending)
         }
+    }
+
+    /** Bills still to be split, with a shortcut to add the screenshot. */
+    fun showSplits(context: Context, bills: List<Bill>, toSort: Int, sinceMs: Long) {
+        val count = if (bills.size == 1) "1 bill to split" else "${bills.size} bills to split"
+        val title = if (toSort > 0) "$count · $toSort to sort" else count
+        val lines = NotificationCompat.InboxStyle().setBigContentTitle(title)
+        bills.take(5).forEach { lines.addLine("${ReviewRules.rupees(it.amountInr)}  ·  ${it.merchant}") }
+        val open = openReview(context, sinceMs)
+        val pick = PendingIntent.getActivity(
+            context, NOTIFICATION_ID + 1,
+            Intent(context, SplitActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(SplitActivity.EXTRA_PICK, true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        post(context, base(context)
+            .setContentTitle(title)
+            .setContentText("Tap to go through them")
+            .setStyle(lines)
+            .setContentIntent(open)
+            .addAction(0, "Add screenshot", pick)
+            .addAction(0, "Open", open))
     }
 
     fun show(context: Context, today: List<UnreviewedTransaction>, older: Int, sinceMs: Long) {
@@ -148,7 +173,10 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
         val since = ReviewRules.windowStartMs(LocalDate.now(), ZoneId.systemDefault())
         val (today, older) = ReviewRules.split(all, since)
-        if (today.isNotEmpty()) Reminder.show(context, today, older.size, since)
+        // An older server without splits must not stop the reminder
+        val bills = runCatching { SplitApi(PreferencesManager(context)).pending() }.getOrDefault(emptyList())
+        if (bills.isNotEmpty()) Reminder.showSplits(context, bills, today.size, since)
+        else if (today.isNotEmpty()) Reminder.show(context, today, older.size, since)
         return Result.success()
     }
 }

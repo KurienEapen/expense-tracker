@@ -16,7 +16,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.expensetracker.companion.R
 import com.expensetracker.companion.data.PreferencesManager
-import com.expensetracker.companion.data.SmsBackfillHelper
 import com.expensetracker.companion.data.local.AppDatabase
 import com.expensetracker.companion.databinding.ActivityMainBinding
 import com.expensetracker.companion.worker.OutboxWorker
@@ -39,7 +38,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: PreferencesManager
-    private var isSettingsVisible = false
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -82,13 +80,6 @@ class MainActivity : AppCompatActivity() {
             
             // Set top padding on outer container so ScrollView is strictly bounded below status bar
             view.setPadding(0, statusBarInset.top, 0, bottomPadding)
-
-            // When keyboard appears while editing settings, auto-scroll to settings card
-            if (imeInset.bottom > 0 && isSettingsVisible) {
-                binding.scrollView.post {
-                    binding.scrollView.smoothScrollTo(0, binding.cardSettings.top)
-                }
-            }
             insets
         }
 
@@ -123,54 +114,13 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updatePermissionTiles()
+        checkServerHealth()
         fetchUnreviewedCount()
     }
 
     private fun initViews() {
-        // Load saved settings into fields
-        binding.etServerUrl.setText(prefs.serverUrl)
-        binding.etDeviceId.setText(prefs.deviceId)
-        binding.etDeviceSecret.setText(prefs.deviceSecret)
-        binding.etStartDate.setText(prefs.collectionStartDate)
-
-        binding.etStartDate.setOnClickListener {
-            showDatePicker()
-        }
-
-        // Settings toggle button
-        binding.btnToggleSettings.setOnClickListener {
-            isSettingsVisible = !isSettingsVisible
-            binding.cardSettings.visibility = if (isSettingsVisible) View.VISIBLE else View.GONE
-            binding.btnToggleSettings.text = if (isSettingsVisible) "Done" else "Settings"
-
-            if (isSettingsVisible) {
-                binding.scrollView.post {
-                    binding.scrollView.smoothScrollTo(0, binding.cardSettings.top)
-                }
-            }
-        }
-
-        // Save settings
-        binding.btnSaveSettings.setOnClickListener {
-            val newStartDate = binding.etStartDate.text.toString().trim()
-            if (!newStartDate.matches(Regex("""^\d{4}-\d{2}-\d{2}$"""))) {
-                showSnackbar("Please enter start date in YYYY-MM-DD format", isError = true)
-                return@setOnClickListener
-            }
-            prefs.serverUrl = binding.etServerUrl.text.toString()
-            prefs.deviceId = binding.etDeviceId.text.toString()
-            prefs.deviceSecret = binding.etDeviceSecret.text.toString()
-            prefs.collectionStartDate = newStartDate
-            isSettingsVisible = false
-            binding.cardSettings.visibility = View.GONE
-            binding.btnToggleSettings.text = "Settings"
-            showSnackbar("Configuration saved (Collecting from $newStartDate).")
-            checkServerHealth()
-        }
-
-        binding.btnOpenIgnoredRules.setOnClickListener {
-            IgnoredRulesBottomSheetFragment.newInstance()
-                .show(supportFragmentManager, IgnoredRulesBottomSheetFragment.TAG)
+        binding.btnSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
         }
 
         // Hero outbox card actions
@@ -180,7 +130,7 @@ class MainActivity : AppCompatActivity() {
                 val db = AppDatabase.getDatabase(this@MainActivity)
                 val count = withContext(Dispatchers.IO) { db.outboxDao().getPendingCount() }
                 if (count == 0) {
-                    showSnackbar("Outbox is empty — tap 'Backfill' below to scan recent bank SMS.")
+                    showSnackbar("Nothing waiting. Older texts can be read from Settings.")
                     binding.btnSyncNow.isEnabled = true
                     return@launch
                 }
@@ -247,53 +197,6 @@ class MainActivity : AppCompatActivity() {
         binding.cardBatteryOpt.setOnClickListener {
             requestBatteryOptimizationExemption()
         }
-
-        // Backfill tile
-        binding.btnBackfillAction.setOnClickListener {
-            val smsGranted = ContextCompat.checkSelfPermission(
-                this, Manifest.permission.READ_SMS
-            ) == PackageManager.PERMISSION_GRANTED
-
-            if (!smsGranted) {
-                showSnackbar("Grant SMS read permission first — tap the SMS tile above.", isError = true)
-                return@setOnClickListener
-            }
-            binding.btnBackfillAction.isEnabled = false
-            binding.btnBackfillAction.text = "Scanning..."
-            lifecycleScope.launch {
-                val count = SmsBackfillHelper(this@MainActivity).backfillRecentBankSms(90)
-                binding.btnBackfillAction.isEnabled = true
-                binding.btnBackfillAction.text = "Read"
-                if (count > 0) {
-                    showSnackbar("$count bank messages from ${prefs.collectionStartDate} queued for server sync.")
-                } else {
-                    showSnackbar("No new bank messages found since ${prefs.collectionStartDate}.")
-                }
-            }
-        }
-    }
-
-    private fun showDatePicker() {
-        val currentStr = binding.etStartDate.text.toString().trim()
-        val cal = java.util.Calendar.getInstance()
-        try {
-            val parts = currentStr.split("-")
-            if (parts.size == 3) {
-                cal.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
-            }
-        } catch (_: Exception) {}
-
-        val picker = android.app.DatePickerDialog(
-            this,
-            { _, year, month, day ->
-                val formatted = String.format("%04d-%02d-%02d", year, month + 1, day)
-                binding.etStartDate.setText(formatted)
-            },
-            cal.get(java.util.Calendar.YEAR),
-            cal.get(java.util.Calendar.MONTH),
-            cal.get(java.util.Calendar.DAY_OF_MONTH)
-        )
-        picker.show()
     }
 
     private fun observeOutbox() {

@@ -31,6 +31,7 @@ class Transaction(Base):
     my_share_paise = Column(BigInteger, nullable=True)  # Nullable: if None, 100% my share
     reimbursable_paise = Column(BigInteger, default=0, nullable=False)
     split_ratio_label = Column(String(32), nullable=True)  # 1/2 | 1/3 | 1/4 | custom
+    split_state = Column(String(16), nullable=True)  # pending | split | just_me
     location_lat = Column(Float, nullable=True)
     location_lng = Column(Float, nullable=True)
     location_name = Column(String(256), nullable=True, index=True)

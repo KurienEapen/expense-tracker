@@ -545,3 +545,113 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 @media (max-width: 768px), (pointer: coarse) {
   .category-edit, .edit-check { min-height: 44px; }
 }
+
+/* People and balances */
+.people-totals { display: flex; flex-wrap: wrap; gap: 6px 24px; color: var(--text-secondary); }
+.people-totals strong { color: var(--text-primary); font-size: 18px; margin-left: 6px; }
+.panel-subtitle { font-size: 13px; color: var(--text-muted); margin: 8px 0 0; }
+.person-body { padding: 0 0 12px; display: flex; flex-direction: column; gap: 8px; }
+.people-form { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow-y: auto; }
+.people-form .input-control { width: 100%; min-height: 40px; }
+.split-person + .split-person { margin-top: 8px; }
+.split-line { display: flex; gap: 8px; align-items: center; }
+.split-line .split-amount { width: 110px; flex: none; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.form-error { color: var(--accent-danger); font-size: 13px; }
+.form-error:empty { display: none; }
+.people-form .list-row > span:last-child { white-space: nowrap; }
+
+/* Sortable column headings */
+.sort-button { background: none; border: 0; padding: 4px 0; min-height: 28px; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.sort-button:hover, th[aria-sort] .sort-button { color: var(--text-primary); }
+.sort-mark { display: inline-block; width: 14px; margin-left: 2px; opacity: .45; }
+th[aria-sort] .sort-mark { opacity: 1; }
+
+.pot-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 10px 0; }
+.pot-form label { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 13px; }
+.pot-form .input-control { min-height: 40px; min-width: 220px; }
+#editMerchantOptions.no-remember label:has(#editRemember) { display: none; }
+#editPassField { border: 0; padding: 0; margin: 0; }
+/* Other entries from the same name: one row each, the bank message on request */
+#editOthersRow { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0 12px; margin: 0; min-width: 0; }
+.others-all { border-bottom: 1px solid var(--border-subtle); }
+#editOthersList { max-height: 240px; overflow-y: auto; }
+.other-entry + .other-entry { border-top: 1px solid var(--border-subtle); }
+.other-row { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
+.other-row input { width: 18px; height: 18px; flex-shrink: 0; }
+.other-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.other-main small { color: var(--text-muted); overflow-wrap: anywhere; }
+.other-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.other-entry summary { cursor: pointer; font-size: 12px; color: var(--accent-primary); margin-left: 28px; min-height: 28px; display: flex; align-items: center; }
+.other-entry .review-raw { margin: 0 0 8px 28px; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#editDialog .modal-dialog-card { max-height: calc(100vh - 32px); overflow-y: auto; }
+
+/* Split bills: the user's share is the amount, the full bill sits under it */
+.split-note { display: block; margin-left: auto; min-height: 24px; padding: 0; border: 0; background: none; font: inherit; font-size: 11px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
+button.split-note { color: var(--accent-primary); cursor: pointer; }
+button.split-note:hover { text-decoration: underline; }
+@media (max-width: 768px) { button.split-note { min-height: 44px; } }
+
+/* Transaction filters: search, account, type, category, then a narrow tag picker.
+   min-width: 0 stops a long option name from forcing a picker onto its own row. */
+.filters #searchInput { flex: 1 1 100%; min-width: 0; }
+.filters #issuerFilter, .filters #kindFilter, .filters #categoryFilter { flex: 1 1 130px; min-width: 0; }
+.filters #tagFilter { flex: 0 0 100px; min-width: 0; }
+.filters .filter-on { border-color: var(--accent-primary); }
+.filters select:disabled { opacity: .5; }
+/* On its own line, so it never squeezes the pickers when it appears */
+#clearFilters { flex: 1 0 100%; text-align: right; background: none; border: 0; padding: 0 4px; min-height: 28px; cursor: pointer; }
+@media (max-width: 768px) {
+  .filters #searchInput { flex: 1 1 100%; }
+  .filters #issuerFilter, .filters #kindFilter, .filters #categoryFilter, .filters #tagFilter { flex: 1 1 calc(50% - 8px); }
+  #clearFilters { min-height: 44px; }
+}
+.bank-name { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
+#aliasList { max-height: 160px; overflow-y: auto; }
+.alias-name { text-transform: capitalize; }
+/* The edit window's header: who it is on the left, the one rare action on the right */
+.edit-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.edit-head > div { min-width: 0; overflow-wrap: anywhere; }
+.head-action { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; }
+.head-action[hidden] { display: none; }
+@media (max-width: 768px) { .head-action { min-height: 44px; } }
+.person-picker { position: relative; flex-shrink: 0; }
+.person-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; width: min(280px, 72vw); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--bg-app); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.person-panel[hidden] { display: none; }
+#editIsList { max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; }
+/* a short window grows so the panel isn't cut off */
+.edit-card:has(.person-panel:not([hidden])) { min-height: min(470px, calc(100vh - 32px)); }
+.person-choice { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; color: var(--text-primary); text-align: left; cursor: pointer; }
+.person-choice:hover, .person-choice:focus-visible { background: var(--accent-soft); }
+.person-choice.add { color: var(--accent-primary); }
+.filters #payeeFilter { flex: 1 1 110px; min-width: 0; }
+.name-actions { white-space: nowrap; }
+#tabPeople[aria-pressed="true"], #tabBusinesses[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+@media (max-width: 768px) { .filters #payeeFilter { flex: 1 1 calc(50% - 8px); } }
+#editIsMark { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
+#editIsMark .muted { flex: 1 0 100%; }
+#editIsMark .chip[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+.kind-icon { display: inline-flex; vertical-align: -2px; margin-right: 6px; color: var(--text-muted); }
+.kind-icon.business { color: var(--accent-primary); }
+.sort-button { white-space: nowrap; }
+.field-label { margin-bottom: 4px; }
+.picker-button { width: 100%; min-height: 44px; display: flex; justify-content: space-between; align-items: center; text-align: left; cursor: pointer; }
+.picker-button::after { content: "▾"; color: var(--text-muted); margin-left: 8px; }
+.popup-shade { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); }
+.popup-shade[hidden] { display: none; }
+.popup-box { width: min(380px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--bg-app); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.popup-head { display: flex; justify-content: space-between; align-items: center; }
+.popup-box .input-control { width: 100%; min-height: 40px; }
+.choice-list { max-height: min(360px, 50vh); overflow-y: auto; display: flex; flex-direction: column; }
+.sort-row { display: flex; align-items: center; gap: 8px; }
+.sort-row .chip[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+.head-action.marked { border-color: var(--accent-primary); }
+.head-action .kind-icon { margin-right: 0; }
+.name-tick { width: 18px; height: 18px; flex-shrink: 0; }
+.name-main { flex: 1; min-width: 0; }
+.merge-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 10px; background: var(--bg-app); border: 1px solid var(--accent-primary); border-radius: var(--radius-sm); }
+.merge-bar[hidden] { display: none; }
+.merge-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keep-list { border: 0; padding: 0; margin: 0; }
+#mergeHistory summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; color: var(--accent-primary); }

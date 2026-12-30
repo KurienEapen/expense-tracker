@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1.endpoints import health, ingest, heartbeat, parser, transactions, categories, rules, budgets, analytics, tags
+from app.api.v1.endpoints import health, ingest, heartbeat, parser, transactions, categories, rules, budgets, analytics, tags, people, pots, passthrough
 
 api_router = APIRouter()
 
@@ -15,3 +15,6 @@ api_router.include_router(budgets.router, prefix="/budgets", tags=["Budgets"])
 api_router.include_router(analytics.router, prefix="/analytics", tags=["Analytics"])
 api_router.include_router(analytics.router, prefix="/insights", tags=["Analytics"])
 api_router.include_router(tags.router, prefix="/tags", tags=["Tags"])
+api_router.include_router(people.router, tags=["People"])
+api_router.include_router(pots.router, prefix="/pot-accounts", tags=["Shared accounts"])
+api_router.include_router(passthrough.router, prefix="/pass-through", tags=["Pass-through"])

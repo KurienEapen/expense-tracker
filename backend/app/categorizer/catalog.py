@@ -2,6 +2,7 @@ import re
 from typing import Dict, List, Optional
 
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES
+from app.categorizer.types import INCOME_CATEGORIES
 
 # Curated catalog of Indian merchant keywords mapped to standard categories
 MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
@@ -58,10 +59,7 @@ MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
         "kotak loan", "fullerton", "iifl", "aditya birla finance",
         "piramal capital", "l&t finance", "hero fincorp", "creditvidya"
     ],
-    "Transfers": [
-        "credit card payment", "payment received", "towards your", "reversal",
-        "interest", "online payment", "fund transfer", "paid you", "paid to"
-    ],
+    "Gifts": ["gift", "gifts", "giftshop", "archies", "ferns n petals", "igp"],
     "Repayments": [
         "repayment", "settled", "paid you back", "repaid", "split settlement", "group settlement"
     ],
@@ -103,9 +101,9 @@ CATEGORY_ALIASES: Dict[str, str] = {
     "loan": "Loans",
     "loans": "Loans",
     "loans & emi": "Loans",
-    "transfer": "Transfers",
-    "transfers": "Transfers",
-    "transfers & payments": "Transfers",
+    "transfer": "Uncategorized",
+    "transfers": "Uncategorized",
+    "transfers & payments": "Uncategorized",
     "cashback": "Rewards & Cashback",
     "rewards": "Rewards & Cashback",
     "rewards & cashback": "Rewards & Cashback",
@@ -134,7 +132,8 @@ def normalize_category_name(category: Optional[str]) -> str:
     return clean
 
 def all_categories() -> List[str]:
-    return list(MERCHANT_CATEGORY_CATALOG.keys()) + [c for c in NON_SPEND_CATEGORIES]
+    names = list(MERCHANT_CATEGORY_CATALOG.keys()) + INCOME_CATEGORIES + list(NON_SPEND_CATEGORIES)
+    return list(dict.fromkeys(names))
 
 def match_catalog_category(merchant: Optional[str]) -> Optional[str]:
     """

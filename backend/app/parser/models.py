@@ -21,6 +21,7 @@ class TemplateDefinition(BaseModel):
     transaction_type: str = "debit"
     regex: str
     groups: Dict[str, int]
+    merchant_name: Optional[str] = None  # for messages that name nobody
     category_override: Optional[str] = None
     test_cases: List[TemplateTestCase] = Field(default_factory=list)
 

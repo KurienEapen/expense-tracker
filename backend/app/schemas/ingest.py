@@ -28,6 +28,7 @@ class IngestResponse(BaseModel):
     is_split_candidate: bool = False
     is_repayment_candidate: bool = False
     counterparty: Optional[str] = None
+    transaction_type: Optional[str] = None
     merchant: Optional[str] = None
     amount_inr: Optional[float] = None
     category: Optional[str] = None

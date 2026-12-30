@@ -2,6 +2,7 @@ package com.expensetracker.companion
 
 import com.expensetracker.companion.data.model.UnreviewedTransaction
 import com.expensetracker.companion.reminder.ReviewRules
+import com.expensetracker.companion.reminder.SplitMath
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
@@ -31,6 +32,11 @@ class ReviewRulesTest {
             txn(3, "2026-12-29T06:30:00.123456"), txn(4, "2026-12-29T06:30:00", "credit")), since)
         assertEquals(listOf(1, 3), today.map { it.id })
         assertEquals(listOf(2), older.map { it.id })
+    }
+
+    @Test
+    fun equalSharesKeepTheOddPaiseWithTheUser() {
+        assertEquals(333.34 to 333.33, SplitMath.equal(1000.0, 2))
     }
 
     @Test

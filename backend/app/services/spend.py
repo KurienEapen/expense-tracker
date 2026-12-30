@@ -25,7 +25,7 @@ def apply_period(query, start: Optional[date], end: Optional[date]):
     return query
 
 def is_spend(t: Transaction) -> bool:
-    return t.transaction_type == "debit" and t.category not in NON_SPEND_CATEGORIES
+    return t.transaction_type == "debit" and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
 
 def is_income(t: Transaction) -> bool:
     return t.transaction_type == "credit" and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]

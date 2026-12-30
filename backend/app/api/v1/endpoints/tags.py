@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.services.spend import spend_paise
 from app.core.database import get_db
 from app.models.tag import Tag, TagExclusion
 from app.models.transaction import Transaction
@@ -115,7 +116,8 @@ def get_tag_details(tag_id: int, db: Session = Depends(get_db)):
         {
             "id": t.id,
             "merchant": t.merchant_clean or t.merchant_raw,
-            "amount_inr": (t.amount_paise / 100.0),
+            "amount_inr": spend_paise(t) / 100.0,  # the user's share of a split bill
+            "bill_inr": t.amount_paise / 100.0,
             "category": t.category,
             "transacted_at_utc": t.transacted_at_utc.isoformat() if t.transacted_at_utc else None
         }

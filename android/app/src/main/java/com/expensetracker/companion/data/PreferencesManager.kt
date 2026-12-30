@@ -11,7 +11,7 @@ class PreferencesManager(context: Context) {
     )
 
     var serverUrl: String
-        get() = prefs.getString(KEY_SERVER_URL, "http://10.0.2.2:8000") ?: "http://10.0.2.2:8000"
+        get() = prefs.getString(KEY_SERVER_URL, "http://127.0.0.1:8000") ?: "http://127.0.0.1:8000"
         set(value) = prefs.edit().putString(KEY_SERVER_URL, value.trimEnd('/')).apply()
 
     var deviceId: String

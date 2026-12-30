@@ -1,6 +1,7 @@
 package com.expensetracker.companion.ui
 
 import android.app.NotificationManager
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -12,8 +13,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.expensetracker.companion.data.Categories
 import com.expensetracker.companion.data.PreferencesManager
 import com.expensetracker.companion.data.ReviewApi
+import com.expensetracker.companion.data.SplitApi
 import com.expensetracker.companion.data.model.UnreviewedTransaction
 import com.expensetracker.companion.databinding.ActivityReviewBinding
 import com.expensetracker.companion.databinding.ItemReviewBinding
@@ -52,7 +55,11 @@ class ReviewActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = adapter
+        lifecycleScope.launch { Categories.refresh(PreferencesManager(this@ReviewActivity)) }
         binding.btnRetry.setOnClickListener { load() }
+        binding.btnScreenshot.setOnClickListener {
+            startActivity(Intent(this, SplitActivity::class.java).putExtra(SplitActivity.EXTRA_PICK, true))
+        }
         binding.toggle.check(binding.btnToday.id)
         binding.toggle.addOnButtonCheckedListener { _, id, checked ->
             if (checked) {
@@ -66,6 +73,26 @@ class ReviewActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         load()
+        loadSplits()
+    }
+
+    private fun loadSplits() {
+        lifecycleScope.launch {
+            val bills = runCatching { SplitApi(PreferencesManager(this@ReviewActivity)).pending() }
+                .getOrDefault(emptyList())
+            binding.btnSplits.visibility = if (bills.isEmpty()) View.GONE else View.VISIBLE
+            binding.btnSplits.text = "To split (${bills.size})"
+            binding.btnSplits.setOnClickListener {
+                val labels = bills.map { "${ReviewRules.rupees(it.amountInr)} · ${it.merchant}" }.toTypedArray()
+                MaterialAlertDialogBuilder(this@ReviewActivity)
+                    .setTitle("Which bill?")
+                    .setItems(labels) { _, which ->
+                        startActivity(Intent(this@ReviewActivity, SplitActivity::class.java)
+                            .putExtra(SplitActivity.EXTRA_TXN_ID, bills[which].txnId))
+                    }
+                    .show()
+            }
+        }
     }
 
     private fun load() {
@@ -129,6 +156,37 @@ class ReviewActivity : AppCompatActivity() {
         }
     }
 
+    /** The other spending categories, then the kinds of payment that are not spending. */
+    private fun showMore(txn: UnreviewedTransaction, choose: (String) -> Unit) {
+        val categories = Categories.current
+        val common = COMMON.map { it.first }
+        val options = categories.spending.filterNot { it in common }.map { it to it } +
+            categories.paidTypes.map { it.value to "${it.label} (not spending)" }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Category or type")
+            .setItems(options.map { it.second }.toTypedArray()) { _, which ->
+                val value = options[which].first
+                if (value == Categories.REPAYMENT) askWho(txn, choose) else choose(value)
+            }
+            .show()
+    }
+
+    /** Naming the person keeps their balance right. */
+    private fun askWho(txn: UnreviewedTransaction, choose: (String) -> Unit) {
+        lifecycleScope.launch {
+            val splits = SplitApi(PreferencesManager(this@ReviewActivity))
+            val people = runCatching { splits.people() }.getOrDefault(emptyList())
+            val names = listOf("Don't change any balance") + people.map { it.second }
+            MaterialAlertDialogBuilder(this@ReviewActivity)
+                .setTitle("Repayment to whom?")
+                .setItems(names.toTypedArray()) { _, which ->
+                    if (which == 0) choose(Categories.REPAYMENT)
+                    else send("Repayment recorded", txn.id) { splits.repaid(people[which - 1].first, txn.id) }
+                }
+                .show()
+        }
+    }
+
     private fun confirmNotExpense(txn: UnreviewedTransaction) {
         MaterialAlertDialogBuilder(this)
             .setTitle("Not an expense?")
@@ -186,10 +244,7 @@ class ReviewActivity : AppCompatActivity() {
                         setEnsureMinTouchTargetSize(true)
                         setOnClickListener {
                             if (category.isEmpty()) {
-                                MaterialAlertDialogBuilder(this@ReviewActivity)
-                                    .setTitle("Category")
-                                    .setItems(MORE) { _, which -> choose(MORE[which]) }
-                                    .show()
+                                showMore(txn, choose)
                             } else {
                                 choose(category)
                             }
@@ -207,9 +262,6 @@ class ReviewActivity : AppCompatActivity() {
         private val COMMON = listOf(
             "Food & Dining" to "Food", "Grocery" to "Grocery", "Shopping & E-Commerce" to "Shopping",
             "Travel & Commute" to "Travel", "Fuel" to "Fuel")
-        private val MORE = arrayOf(
-            "Bills & Utilities", "Entertainment & Subscriptions", "Health & Medical", "Donation",
-            "Loans", "Transfers", "Self Transfer", "Investment", "Other")
         private val TIME = DateTimeFormatter.ofPattern("d MMM, h:mm a", Locale.ENGLISH)
     }
 }

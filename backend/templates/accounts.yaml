@@ -24,6 +24,18 @@
     - input: "ICICI Bank Savings Account XX111 is debited for Rs 90.00 on 27-Dec-26 at 02:23:48 for payment to Mr SAMPLE PERSON from UPI App. UPI Ref. No.: 600000000002."
       expected: {amount_paise: 9000, merchant: "Mr SAMPLE PERSON"}
 
+- id: icici_savings_upi_received
+  issuer: ICICI
+  card_type: account
+  senders: ["ICICIT", "ICICIB"]
+  transaction_type: credit
+  regex: >-
+    ICICI\s+Bank\s+Savings\s+Account\s+[xX*]+(\d{3,4})\s+is\s+credited\s+with\s+Rs\.?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+on\s+(\d{2}-\w{3}-\d{2}).*?for\s+payment\s+received\s+from\s+(.+?)\s+via
+  groups: {card_last4: 1, amount: 2, txn_date: 3, merchant: 4}
+  test_cases:
+    - input: "ICICI Bank Savings Account XX111 is credited with Rs 90.00 on 30-Dec-26 at 09:29:07 for payment received from SAMPLE PERSON via UPI App. UPI Ref. No.: 600000000004."
+      expected: {amount_paise: 9000, merchant: "Sample Person"}
+
 - id: icici_account_to_account
   issuer: ICICI
   card_type: account

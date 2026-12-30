@@ -8,6 +8,9 @@ from app.models.ignore_rule import IgnoreRule
 from app.models.category_budget import CategoryBudget
 from app.models.custom_category import CustomCategory
 from app.models.tag import Tag, TagExclusion, transaction_tags
+from app.models.people import Person, PersonAlias, BalanceEntry, MergeLog
+from app.models.pot import PotAccount, PotChange
+from app.models.passthrough import PassItem, PassReturn
 
 __all__ = [
     "Base",
@@ -16,6 +19,14 @@ __all__ = [
     "Heartbeat",
     "ParserTemplateModel",
     "Transaction",
+    "Person",
+    "PassItem",
+    "PassReturn",
+    "PotAccount",
+    "PotChange",
+    "PersonAlias",
+    "BalanceEntry",
+    "MergeLog",
     "MerchantRule",
     "IgnoreRule",
     "CategoryBudget",
