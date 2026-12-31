@@ -19,6 +19,8 @@ class Transaction(Base):
     currency = Column(String(3), default="INR", nullable=False)
     merchant_raw = Column(String(256), nullable=True)
     merchant_clean = Column(String(256), nullable=True, index=True)
+    own_name = Column(String(80), nullable=True, index=True)  # typed by the user for this one entry
+    own_kind = Column(String(16), nullable=True)  # person | business, for own_name only
     category = Column(String(64), nullable=True, index=True)
     needs_review = Column(Boolean, default=False, nullable=False, index=True)  # True = ambiguous, needs user tap
     review_source = Column(String(32), default="auto", nullable=False)         # auto | user_notification | web
@@ -26,6 +28,8 @@ class Transaction(Base):
     transacted_at_utc = Column(DateTime, nullable=False, index=True)
     parsed_by_template_id = Column(String(64), nullable=True)
     parser_confidence = Column(Float, default=1.0, nullable=False)  # 1.0 = template match, 0.5 = fallback
+    # The set-aside account this entry sits in. Money paid out of it was counted when it went in
+    fund_id = Column(Integer, nullable=True, index=True)
     status = Column(String(32), default="settled", nullable=False)  # settled | pending | reversed
     is_split = Column(Boolean, default=False, nullable=False, index=True)
     my_share_paise = Column(BigInteger, nullable=True)  # Nullable: if None, 100% my share

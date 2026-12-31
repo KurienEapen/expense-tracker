@@ -56,6 +56,9 @@ class SplitActivity : AppCompatActivity() {
     private var title_ = ""
     private var day: String? = null
 
+    /** The spending category picked here; null leaves the payment's own as it is. */
+    private var category: String? = null
+
     /** Payments of the screenshot's amount, offered first when choosing. */
     private var sameAmount = listOf<DraftMatch>()
 
@@ -87,8 +90,9 @@ class SplitActivity : AppCompatActivity() {
         binding.btnPayment.setOnClickListener { choosePayment() }
         binding.btnEqual.setOnClickListener { divideEqually() }
         binding.btnSave.setOnClickListener { save() }
-        binding.btnJustMe.setOnClickListener { work("Saved as your own expense") { api.justMe(txnId) } }
+        binding.btnJustMe.setOnClickListener { work("Saved as your own expense") { api.justMe(txnId, category) } }
 
+        useCategory(intent.getStringExtra(EXTRA_CATEGORY))
         txnId = intent.getIntExtra(EXTRA_TXN_ID, -1)
         if (txnId > 0) {
             getSystemService(NotificationManager::class.java).cancel(txnId)
@@ -108,6 +112,44 @@ class SplitActivity : AppCompatActivity() {
         binding.btnSave.text = if (friendPaid) "Save" else "Save split"
         binding.friendBox.visibility = if (friendPaid) View.VISIBLE else View.GONE
         binding.peopleBox.visibility = if (friendPaid) View.GONE else View.VISIBLE
+        binding.categoryBox.visibility = if (txnId > 0 && !friendPaid) View.VISIBLE else View.GONE
+    }
+
+    /** Preselects what is already known; an unsorted payment leaves the choice open. */
+    private fun useCategory(name: String?) {
+        if (name != null && name in Categories.current.spending) category = name
+        showCategories()
+    }
+
+    private fun showCategories() {
+        val other = category?.takeIf { it !in COMMON_CATEGORIES.map { c -> c.first } }
+        val shown = COMMON_CATEGORIES + ("" to MORE_LABEL) + listOfNotNull(other?.let { it to it })
+        binding.choices.showChoices(shown.map { it.second }, shown.indexOfFirst { it.first == category }) { index ->
+            val name = shown[index].first
+            if (name.isEmpty()) {
+                showCategories() // a tap ticks the box, and this one is no choice
+                moreCategories()
+            } else {
+                category = if (name == category) null else name
+                showCategories()
+            }
+        }
+    }
+
+    private fun moreCategories() {
+        val common = COMMON_CATEGORIES.map { it.first }
+        val names = Categories.current.spending.filterNot { it in common } + NEW_CATEGORY_LABEL
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Category")
+            .setItems(names.toTypedArray()) { _, which ->
+                if (names[which] == NEW_CATEGORY_LABEL) askNewCategory(::pick) else pick(names[which])
+            }
+            .show()
+    }
+
+    private fun pick(name: String) {
+        category = name
+        showCategories()
     }
 
     private fun loadBill() {
@@ -116,6 +158,10 @@ class SplitActivity : AppCompatActivity() {
                 val bill = api.bill(txnId)
                 total = bill.amountInr
                 binding.tvBill.text = "${ReviewRules.rupees(bill.amountInr)} · ${bill.merchant}"
+                if (binding.tvNote.text.isEmpty()) {
+                    binding.tvNote.text = listOfNotNull(day(bill.date), bill.account).joinToString(" · ")
+                }
+                if (category == null) useCategory(bill.category)
                 bill.myShareInr?.let { binding.etMine.setText(plain(it)) }
                 if (rows.isEmpty()) bill.people.forEach { addRow(it.name, it.amountInr) }
             } catch (e: Exception) {
@@ -128,7 +174,7 @@ class SplitActivity : AppCompatActivity() {
         binding.progress.visibility = View.VISIBLE
         lifecycleScope.launch {
             try {
-                show(api.read(recognise(uri)))
+                show(api.read(recognise(uri), intent.getIntExtra(EXTRA_TXN_ID, -1).takeIf { it > 0 }))
             } catch (e: Exception) {
                 binding.tvNote.text = e.message ?: "Couldn't read this screenshot."
             } finally {
@@ -163,9 +209,11 @@ class SplitActivity : AppCompatActivity() {
             if (total > 0 && abs(total - draft.totalInr) > 1) {
                 notes.add("The screenshot says ${ReviewRules.rupees(draft.totalInr)}, not this payment's amount.")
             }
+            if (draft.payerIsMe == false) notes.add("The screenshot says ${draft.payer?.name ?: "someone else"} paid.")
         } else {
             total = draft.totalInr
             txnId = draft.match?.txnId ?: -1
+            useCategory(draft.match?.category)
             binding.tvBill.text = "${ReviewRules.rupees(draft.totalInr)} · ${draft.match?.merchant ?: title_.ifBlank { draft.app }}"
             when {
                 friendPaid -> notes.add(0, "${draft.payer?.name ?: "A friend"} paid. Your share counts as your spending.")
@@ -244,6 +292,8 @@ class SplitActivity : AppCompatActivity() {
     private fun use(payment: DraftMatch) {
         txnId = payment.txnId
         friendPaid = false
+        category = null // the last payment's
+        useCategory(payment.category)
         binding.tvBill.text = "${ReviewRules.rupees(payment.amountInr)} · ${payment.merchant}"
         binding.tvNote.text = buildString {
             append("Linked to your payment of ${day(payment.date)} (${payment.account}).")
@@ -304,7 +354,7 @@ class SplitActivity : AppCompatActivity() {
             position++
             BillShare(id, name, amount)
         }
-        work("Split saved") { api.save(txnId, mine, people, paid.takeIf { paidKnown }, binding.cbCarried.isChecked) }
+        work("Split saved") { api.save(txnId, mine, people, paid.takeIf { paidKnown }, binding.cbCarried.isChecked, category) }
     }
 
     private fun work(done: String, change: suspend () -> Unit) {
@@ -326,6 +376,7 @@ class SplitActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_TXN_ID = "txn_id"
+        const val EXTRA_CATEGORY = "category"
         const val EXTRA_PICK = "pick_screenshot"
     }
 }

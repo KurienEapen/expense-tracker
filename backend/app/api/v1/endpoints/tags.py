@@ -115,7 +115,7 @@ def get_tag_details(tag_id: int, db: Session = Depends(get_db)):
     summary["transactions"] = [
         {
             "id": t.id,
-            "merchant": t.merchant_clean or t.merchant_raw,
+            "merchant": t.own_name or t.merchant_clean or t.merchant_raw,
             "amount_inr": spend_paise(t) / 100.0,  # the user's share of a split bill
             "bill_inr": t.amount_paise / 100.0,
             "category": t.category,

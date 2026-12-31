@@ -27,7 +27,7 @@ def apply_period(query, start: Optional[date], end: Optional[date]):
     return query
 
 def is_spend(t: Transaction) -> bool:
-    return t.transaction_type == "debit" and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
+    return t.transaction_type == "debit" and not t.fund_id and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
 
 def is_income(t: Transaction) -> bool:
     return t.transaction_type == "credit" and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
@@ -36,13 +36,15 @@ NO_MERCHANT = "No merchant name"
 
 def merchant_label(t: Transaction) -> str:
     """The name Trends groups by. The bank's own reference (e.g. BIL*NEFT*...) says more than a blank name."""
-    return next((n for n in ((t.merchant_clean or "").strip(), (t.merchant_raw or "").strip())
+    return next((n for n in ((t.own_name or "").strip(), (t.merchant_clean or "").strip(), (t.merchant_raw or "").strip())
                  if n.lower() not in ("", "transaction")), NO_MERCHANT)
 
 def merchant_is(name: str):
     """The same rule as merchant_label, as a query filter."""
-    clean, raw = (func.trim(func.coalesce(c, "")) for c in (Transaction.merchant_clean, Transaction.merchant_raw))
-    label = case((func.lower(clean).notin_(["", "transaction"]), clean),
+    own, clean, raw = (func.trim(func.coalesce(c, "")) for c in (
+        Transaction.own_name, Transaction.merchant_clean, Transaction.merchant_raw))
+    label = case((own != "", own),
+                 (func.lower(clean).notin_(["", "transaction"]), clean),
                  (func.lower(raw).notin_(["", "transaction"]), raw), else_=NO_MERCHANT)
     return func.lower(label) == func.lower(name.strip())
 

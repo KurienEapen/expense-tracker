@@ -128,6 +128,7 @@ function showDateControls() {
   const month = from.slice(0, 7);
   const wholeMonth = from && monthBounds(month)[0] === from && monthBounds(month)[1] === to;
   document.getElementById('txMonth').value = wholeMonth ? month : '';
+  showChoice('txMonth');
 }
 
 function applyDates() {
@@ -188,6 +189,7 @@ async function loadAccountOptions() {
     const current = select.value;
     select.innerHTML = `<option value="">All accounts</option>` + items.map(i => `<option value="${escapeHtml(i.issuer)}">${escapeHtml(i.issuer)}</option>`).join('');
     select.value = current;
+    showActiveFilters();
   } catch (err) {
     console.warn('Failed to load accounts:', err);
   }
@@ -669,7 +671,7 @@ function showSortState() {
   });
 }
 
-const FILTER_IDS = { search: 'searchInput', issuer: 'issuerFilter', kind: 'kindFilter', category: 'categoryFilter', payee: 'payeeFilter', tag: 'tagFilter', merchant: 'merchantFilter', transaction_type: 'directionFilter' };
+const FILTER_IDS = { search: 'searchInput', issuer: 'issuerFilter', kind: 'kindFilter', category: 'categoryFilter', payee: 'payeeFilter', tag: 'tagFilter', merchant: 'merchantFilter', named: 'namedFilter', transaction_type: 'directionFilter' };
 
 // The dates plus whatever is set, ready for the list and the totals alike
 function txFilters() {
@@ -681,9 +683,12 @@ function txFilters() {
 // A filter that is on gets a coloured border, and the way to clear them appears
 function showActiveFilters() {
   const active = Object.values(FILTER_IDS).map(id => document.getElementById(id));
-  active.forEach(el => el.classList.toggle('filter-on', Boolean(el.value)));
+  active.forEach(el => {
+    if (el.id !== 'searchInput') showChoice(el.id);
+    (document.getElementById(`${el.id}Button`) || el).classList.toggle('filter-on', Boolean(el.value));
+  });
   // Only set from Trends and Overview figures, so these are out of sight until then
-  ['merchant', 'direction'].forEach(name => {
+  ['merchant', 'named', 'direction'].forEach(name => {
     document.getElementById(`${name}Field`).hidden = !document.getElementById(`${name}Filter`).value;
   });
   document.getElementById('clearFilters').hidden = !active.some(el => el.value);
@@ -827,11 +832,27 @@ function kindIcon(kind) {
 }
 
 function nameHtml(t, merchant) {
+  if (t.own_name) {
+    const bank = t.person_name || (['', 'transaction'].includes((t.merchant_clean || '').toLowerCase()) ? '' : t.merchant_clean);
+    return `${kindIcon(t.shown_kind)}${escapeHtml(t.own_name)}${bank && bank.toLowerCase() !== t.own_name.toLowerCase() ? `<small class="bank-name">${escapeHtml(bank)}</small>` : ''}`;
+  }
   // A guessed kind has the icon but keeps the bank's name
   if (!t.person_name) return kindIcon(t.person_kind) + escapeHtml(merchant);
   const same = t.person_name.toLowerCase() === merchant.toLowerCase();
   return `${kindIcon(t.person_kind)}${escapeHtml(t.person_name)}${same ? '' : `<small class="bank-name">${escapeHtml(merchant)}</small>`}`;
 }
+
+const nameButton = (t, merchant) =>
+  `<button type="button" class="name-edit" data-name="${t.id}" title="Name, note and history" onclick="openEntryName(${t.id})">${nameHtml(t, merchant)}</button>`;
+
+// Leaves out what marking a repayment writes by itself: the row says that already
+function noteHtml(t) {
+  const note = (t.notes || '').split(' | ').filter(part => !/^Repayment (from|to) /.test(part)).join(' | ');
+  return note ? `<div class="entry-note">${escapeHtml(note)}</div>` : '';
+}
+
+// Paid out of money already counted when it was set aside
+const setAsideNote = t => t.from_set_aside ? '<div class="set-aside-note">From set-aside, not counted again</div>' : '';
 
 function renderTransactionRow(t, showAction) {
   const merchant = t.merchant_clean || t.merchant_raw || 'Transaction';
@@ -844,10 +865,10 @@ function renderTransactionRow(t, showAction) {
     ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:2px; display:flex; align-items:center; gap:4px;"><span style="color:var(--accent-warning); display:inline-flex; align-items:center;">${SVG_ICONS.location}</span> ${escapeHtml(t.location_name)}</div>`
     : '';
 
-  const nonSplittable = ['Transfers & Payments', 'Transfers', 'Transfer', 'Rewards & Cashback', 'Loans', 'Loan'];
+  const nonSplittable = ['Transfers & Payments', 'Transfers', 'Transfer', 'Rewards & Cashback', 'Loans', 'Loan', 'Family Support', 'Set aside'];
   const isCredit = t.transaction_type === 'credit';
   const isEligibleCategory = !nonSplittable.includes(categoryStr);
-  const isSplittable = !isCredit && isEligibleCategory && (t.amount_inr > 0) && t.issuer !== 'No bank message';
+  const isSplittable = !isCredit && !t.from_set_aside && isEligibleCategory && (t.amount_inr > 0) && t.issuer !== 'No bank message';
 
   // Smart Heuristic Classifier for high-likelihood split candidate expenses
   const amt = t.amount_inr || 0;
@@ -935,7 +956,9 @@ function renderTransactionRow(t, showAction) {
   return `
     <tr>
       <td class="merchant-cell">
-        ${nameHtml(t, merchant)}
+        ${nameButton(t, merchant)}
+        ${noteHtml(t)}
+        ${setAsideNote(t)}
         ${locationBadgeHtml}
         ${splitBadgeHtml}
         ${repaymentBadgeHtml}
@@ -962,10 +985,10 @@ function renderMobileTransactionCard(t) {
     ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:2px; display:flex; align-items:center; gap:4px;"><span style="color:var(--accent-warning); display:inline-flex; align-items:center;">${SVG_ICONS.location}</span> ${escapeHtml(t.location_name)}</div>`
     : '';
 
-  const nonSplittable = ['Transfers & Payments', 'Transfers', 'Transfer', 'Rewards & Cashback', 'Loans', 'Loan'];
+  const nonSplittable = ['Transfers & Payments', 'Transfers', 'Transfer', 'Rewards & Cashback', 'Loans', 'Loan', 'Family Support', 'Set aside'];
   const isCredit = t.transaction_type === 'credit';
   const isEligibleCategory = !nonSplittable.includes(categoryStr);
-  const isSplittable = !isCredit && isEligibleCategory && (t.amount_inr > 0) && t.issuer !== 'No bank message';
+  const isSplittable = !isCredit && !t.from_set_aside && isEligibleCategory && (t.amount_inr > 0) && t.issuer !== 'No bank message';
 
   let splitControlsHtml = '';
   if (t.split_state === 'pending' && !t.is_split) {
@@ -1033,7 +1056,9 @@ function renderMobileTransactionCard(t) {
     <div class="mobile-txn-card">
       <div class="mobile-txn-top">
         <span class="mobile-txn-merchant">
-          ${nameHtml(t, merchant)}
+          ${nameButton(t, merchant)}
+          ${noteHtml(t)}
+          ${setAsideNote(t)}
           ${locationBadgeHtml}
           ${mobRepaymentBadgeHtml}
         </span>
@@ -1082,7 +1107,7 @@ function renderReviewQueue() {
   // One question per merchant: answering it settles that merchant's other entries too
   const groups = new Map();
   items.forEach(t => {
-    const key = (t.merchant_clean || '').toLowerCase() || `#${t.id}`;
+    const key = (!t.own_name && (t.merchant_clean || '').toLowerCase()) || `#${t.id}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(t);
   });
@@ -1101,16 +1126,16 @@ function renderReviewQueue() {
   container.innerHTML = rows.map(({ key, list, out, in: received }) => {
     const t = list[0];
     const merchant = t.merchant_clean || t.merchant_raw || 'Unknown merchant';
-    const named = t.merchant_clean && t.merchant_clean.toLowerCase() !== 'transaction';
+    const named = !t.own_name && t.merchant_clean && t.merchant_clean.toLowerCase() !== 'transaction';
     const last = t.suggested_category;
-    const meta = [t.issuer, list.length > 1 ? `${list.length} entries` : day(t), last ? `last time: ${last}` : ''].filter(Boolean).join(' · ');
+    const meta = [t.issuer, list.length > 1 ? `${list.length} entries` : day(t), last === 'Set aside' ? 'your monthly set-aside?' : last ? (t.own_name ? `usually ${last}` : `last time: ${last}`) : ''].filter(Boolean).join(' · ');
     const categories = t.transaction_type === 'credit'
       ? [['Salary', 'Salary'], ['Dividends & Interest', 'Dividends'], ['Other Income', 'Other income'], ['Repayments', 'Repayment'], ['Pass-through', 'Pass-through'], ['Shared Contribution', 'Shared contribution'], ['Self Transfer', 'Own transfer']]
       : [['Food & Dining', 'Food'], ['Grocery', 'Grocery'], ['Shopping & E-Commerce', 'Shopping'], ['Travel & Commute', 'Travel'], ['Fuel', 'Fuel'], ['Loans', 'Loans'], ['Repayments', 'Repayment'], ['Pass-through', 'Pass-through'], ['Self Transfer', 'Own transfer']];
     return `
       <details class="review-row" id="reviewCard_${t.id}" data-key="${escapeHtml(key)}" data-ids="${list.map(e => e.id).join(',')}"${openReviewRows.has(key) ? ' open' : ''}>
         <summary>
-          <span class="review-name">${kindIcon(t.person_kind)}${escapeHtml(t.person_name || merchant)}<small>${escapeHtml(meta)}</small></span>
+          <span class="review-name">${kindIcon(t.shown_kind)}${escapeHtml(t.own_name || t.person_name || merchant)}<small>${escapeHtml(meta)}</small></span>
           <span class="review-amount${out ? '' : ' credit'}">${out ? money(out) : '+' + money(received)}</span>
         </summary>
         <div class="review-body">
@@ -1120,15 +1145,16 @@ function renderReviewQueue() {
               <button type="button" class="btn btn-primary" onclick="promptRepaymentModal(${t.id})">Mark repayment</button>
             </div>` : ''}
           ${t.raw_body ? `<div class="review-raw">${escapeHtml(t.raw_body)}</div>` : ''}
-          ${last ? `<button type="button" class="btn btn-primary review-suggest" onclick="categorizeUnreviewed(${t.id}, ${jsArg(last)})">${escapeHtml(last)}, like last time</button>` : ''}
+          ${last ? `<button type="button" class="btn btn-primary review-suggest" onclick="categorizeUnreviewed(${t.id}, ${jsArg(last)})">${last === 'Set aside' ? 'Set aside, my monthly transfer' : `${escapeHtml(last)}${t.own_name ? '' : ', like last time'}`}</button>` : ''}
           <div class="review-actions" role="group" aria-label="Category for ${escapeHtml(merchant)}">
             ${categories.map(([value, label]) => `<button type="button" class="chip" onclick="categorizeUnreviewed(${t.id}, ${jsArg(value)})">${label}</button>`).join('')}
-            <button type="button" class="chip" onclick="promptCustomCategoryForTxn(${t.id})">Other…</button>
+            <button type="button" class="chip" onclick="openEditDialog(${t.id})">More…</button>
           </div>
           ${list.length > 1 ? `<label class="edit-check"><input type="checkbox" class="review-all" checked> Apply to all ${list.length} entries here</label>` : ''}
           ${named ? `<label class="edit-check"><input type="checkbox" class="review-remember"> Remember this for future entries from ${escapeHtml(merchant)}</label>` : ''}
           <div class="review-actions" role="group" aria-label="Split">
             ${t.is_split ? `<span class="muted">Split: your share ${money(t.my_share_inr)}, owed ${money(t.reimbursable_inr)}</span>` : ''}
+            <button type="button" class="chip" onclick="openEntryName(${t.id})">${list.length > 1 ? 'Name the latest' : 'Name or note'}</button>
             <button type="button" class="chip" onclick="openSplitDialog(${t.id})">${t.is_split ? 'Change split' : list.length > 1 ? 'Split the latest' : 'Split'}</button>
           </div>
           <div>
@@ -1228,16 +1254,14 @@ async function dismissTxnDirect(txnId) {
   }
 }
 
-let customCategoriesCache = [];
-
 async function loadCategoryCatalog() {
   try {
     const [list, customList] = await Promise.all([
       getJson('/categories/catalog', loadCategoryCatalog),
       getJson('/categories/custom', loadCategoryCatalog)
     ]);
-    customCategoriesCache = customList;
     categoryList = list;
+    typeOptions = null; // the filter's list is fetched again too
     const customMap = new Map(customList.map(c => [c.name.toLowerCase(), c]));
 
     updateCategoryFilter();
@@ -1260,16 +1284,11 @@ async function loadCategoryCatalog() {
     const catalogListEl = document.getElementById('categoryCatalogList');
     if (catalogListEl) {
       catalogListEl.innerHTML = list.map(c => {
-        const isCustom = customMap.has(c.toLowerCase());
-        const customObj = isCustom ? customMap.get(c.toLowerCase()) : null;
-        const badge = isCustom
-          ? `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:var(--accent-soft); color:var(--accent-primary); padding:1px 6px; border-radius:4px; margin-left:4px;">Custom</span>
-             <button type="button" class="popover-close" aria-label="Delete category ${escapeHtml(c)}" onclick="promptDeleteCustomCategory(${customObj.id}, ${jsArg(c)})" style="background:none; border:none; color:var(--accent-danger); cursor:pointer; font-size:12px; font-weight:700; padding:0 2px; margin-left:4px; display:inline-flex; align-items:center;" title="Delete Custom Category">✕</button>`
-          : `<span style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; background:var(--bg-app); color:var(--text-muted); padding:1px 6px; border-radius:4px; margin-left:4px;">Standard</span>`;
+        const own = customMap.get(c.toLowerCase());
         return `
-          <div class="chip" style="min-height:30px; padding:4px 10px; font-size:12px; display:inline-flex; align-items:center; gap:4px; background:var(--bg-surface); border:1px solid var(--border-subtle);">
+          <div class="chip" style="cursor:default;">
             <span>${escapeHtml(c)}</span>
-            ${badge}
+            ${own ? `<button type="button" class="btn-icon-only chip-delete" aria-label="Delete category ${escapeHtml(c)}" title="Delete" onclick="promptDeleteCustomCategory(${own.id})">${TRASH_ICON}</button>` : ''}
           </div>
         `;
       }).join('');
@@ -1286,63 +1305,60 @@ async function handleCreateCategory(e) {
   if (!name) return;
 
   try {
-    const res = await fetch('/api/v1/categories', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name })
-    });
-    if (res.ok) {
-      if (input) input.value = '';
-      await loadCategoryCatalog();
-    } else {
-      const err = await res.json();
-      alert(err.detail || 'Failed to create category');
-    }
+    const added = await api('/categories', { name });
+    input.value = '';
+    await loadCategoryCatalog();
+    showToast(`Added ${added.name}`, 'success');
   } catch (err) {
-    console.error('Failed creating category:', err);
-    showToast('Could not add that category', 'danger');
+    showToast(err.message || 'Could not add that category', 'danger');
   }
 }
 
-function promptDeleteCustomCategory(id, name) {
-  const modal = document.getElementById('confirmDialog');
-  const titleEl = document.getElementById('confirmDialogTitle');
-  const bodyEl = document.getElementById('confirmDialogBody');
-  const proceedBtn = document.getElementById('confirmDialogProceedBtn');
-
-  if (!modal || !proceedBtn) {
-    if (confirm(`Remove custom category "${name}"?`)) {
-      executeDeleteCustomCategory(id);
-    }
-    return;
-  }
-
-  if (titleEl) titleEl.textContent = 'Remove Category';
-  if (bodyEl) {
-    bodyEl.innerHTML = `Are you sure you want to remove custom category <strong style="color:var(--text-primary); font-weight:600;">"${escapeHtml(name)}"</strong>?`;
-  }
-  proceedBtn.disabled = false;
-  proceedBtn.textContent = 'Remove Category';
-  proceedBtn.onclick = () => executeDeleteCustomCategory(id);
-  modal.style.display = 'flex';
+// One in use says where its entries go first, so none is left under a name that is gone
+async function promptDeleteCustomCategory(id) {
+  // Asked now: an entry may have been filed there since the page loaded
+  const own = await api('/categories/custom').catch(err => showToast(err.message, 'danger'));
+  const category = own?.find(c => c.id === id);
+  if (!category) return own && loadCategoryCatalog(); // deleted somewhere else
+  const { name, entries, used } = category;
+  const proceed = document.getElementById('confirmDialogProceedBtn');
+  document.getElementById('confirmDialogTitle').textContent = `Delete ${name}?`;
+  const what = entries ? `${name} has ${entries} ${entries === 1 ? 'entry' : 'entries'}. Amounts stay as they are.`
+    : 'It has no entries, but a rule or budget uses it.';
+  document.getElementById('confirmDialogBody').innerHTML = !used ? 'Nothing uses it.' : `
+    <p>${escapeHtml(what)}</p>
+    <div class="person-picker" style="margin-top:12px;">
+      <div id="moveCategoryToLabel" class="field-label">Move to</div>
+      <button type="button" id="moveCategoryToButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="moveCategoryToLabel moveCategoryToButton" onclick="openChoices('moveCategoryTo', 'Move to')">Choose a category</button>
+      <select id="moveCategoryTo" onchange="document.getElementById('confirmDialogProceedBtn').disabled = !this.value" hidden></select>
+    </div>
+    <p class="muted" style="margin-top:8px;">Rules follow along. A budget set for ${escapeHtml(name)} is removed.</p>`;
+  if (used) api('/categories/types').then(({ spending }) => {
+    const select = document.getElementById('moveCategoryTo');
+    if (!select) return;
+    select.append(...spending.filter(c => c !== name).map(c => new Option(c, c)));
+    select.selectedIndex = -1; // nothing is chosen for the user
+  }).catch(() => showToast('Could not load the categories', 'danger'));
+  proceed.disabled = used;
+  proceed.textContent = used ? 'Move and delete' : 'Delete';
+  proceed.onclick = () => executeDeleteCustomCategory(id);
+  document.getElementById('confirmDialog').style.display = 'flex';
 }
 
 async function executeDeleteCustomCategory(id) {
+  const to = document.getElementById('moveCategoryTo')?.value;
+  const proceed = document.getElementById('confirmDialogProceedBtn');
+  proceed.disabled = true;
   try {
-    const res = await fetch(`/api/v1/categories/custom/${id}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error(res.status);
+    const { moved } = await api(`/categories/custom/${id}${to ? `?move_to=${encodeURIComponent(to)}` : ''}`, undefined, 'DELETE');
     closeConfirmDialog();
     await loadCategoryCatalog();
+    refreshAfterSplit();
+    showToast(moved ? `Deleted. ${moved} ${moved === 1 ? 'entry' : 'entries'} moved to ${to}` : 'Deleted', 'success');
   } catch (err) {
-    console.error('Failed to delete category:', err);
-    showToast('Could not remove that category', 'danger');
-  }
-}
-
-async function promptCustomCategoryForTxn(txnId) {
-  const customName = prompt('Enter or choose category name for this transaction:');
-  if (customName && customName.trim()) {
-    categorizeUnreviewed(txnId, customName.trim());
+    showToast(err.message || 'Could not delete that category', 'danger');
+  } finally {
+    proceed.disabled = false;
   }
 }
 
@@ -1808,6 +1824,7 @@ async function populateTagFilter() {
     if (currentVal && allTagsCache.some(t => t.name === currentVal)) {
       select.value = currentVal;
     }
+    showActiveFilters();
   } catch (err) {
     console.warn('Failed to populate tag filter:', err);
   }
@@ -2748,7 +2765,7 @@ function categoryControl(t) {
 }
 
 async function openEditDialog(txnId) {
-  const t = allTxnsCache.concat(recentTxnsCache).find(x => x.id === txnId);
+  const t = allTxnsCache.concat(recentTxnsCache, unreviewedCache).find(x => x.id === txnId);
   if (!t) return;
   if (!categoryList.length) await loadCategoryCatalog();
   const credit = t.transaction_type === 'credit';
@@ -2756,7 +2773,7 @@ async function openEditDialog(txnId) {
   const merchant = t.merchant_clean && t.merchant_clean.toLowerCase() !== 'transaction' ? t.merchant_clean : '';
   editing = { id: t.id, trigger: document.activeElement, credit: t.transaction_type === 'credit' };
 
-  document.getElementById('editTitle').textContent = t.person_name || merchant || t.merchant_raw || 'Transaction';
+  document.getElementById('editTitle').textContent = t.own_name || t.person_name || merchant || t.merchant_raw || 'Transaction';
   const inr = v => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(v);
   document.getElementById('editSub').textContent = `${t.is_split ? `${inr(ownAmount(t))} your share of ${inr(t.amount_inr)}` : inr(t.amount_inr)} ${credit ? 'received' : 'paid'} · ${t.issuer || 'Bank'}`;
 
@@ -2775,27 +2792,6 @@ async function openEditDialog(txnId) {
 
   // Naming the person keeps their balance right; leaving it blank changes only this entry
   const people = (await api('/people')).people;
-  // "This is...": only worth asking where the bank gave a name
-  // Rarely needed, so it waits behind a small button
-  const toggle = document.getElementById('editIsToggle');
-  toggle.hidden = !merchant;
-  toggle.setAttribute('aria-expanded', 'false');
-  setPersonButton(t.person_kind ? kindLabel(t.person_kind) : 'Rename', t.person_kind,
-    t.person_id ? `Marked as ${t.person_kind}, shown as ${t.person_name}. Change`
-      : t.person_kind ? `Looks like a ${t.person_kind}. Change or rename` : 'Not marked yet. Rename or mark as person or business');
-  closePersonPanel();
-  document.getElementById('editIsName').textContent = merchant;
-  editing.names = await api('/names');
-  editing.personId = t.person_id;
-  editing.personKind = t.person_kind;
-  editing.kindGuessed = t.kind_guessed;
-  editing.personName = t.person_name;
-  editing.bankName = merchant;
-  // Card payments and trade words are almost always a business; the user can choose otherwise
-  editing.guess = t.person_kind || (/^\s*(mr|mrs|ms|dr)\b/i.test(merchant) ? 'person'
-    : ['credit', 'prepaid', 'debit'].includes(t.card_type) || /\b(traders?|stores?|mart|hotel|restaurant|cafe|bakery|bakes|foods?|supermarket|ltd|limited|pvt|agencies|enterprises|medicals?|pharmacy|textiles?|fuels?|petroleum|studio|salon|cinemas?)\b/i.test(merchant)
-      ? 'business' : 'person');
-  editing.who = null;
   editing.repayPeople = people;
   chooseRepay(null);
   closeRepayPanel();
@@ -2813,18 +2809,35 @@ async function openEditDialog(txnId) {
   document.getElementById('editOthers').indeterminate = false;
   document.getElementById('editMerchantOptions').hidden = !merchant;
   document.getElementById('editRememberText').textContent = `Remember this for future entries from ${merchant}`;
+  editing.ownName = t.own_name || '';
+  document.getElementById('editMessage').hidden = !t.raw_body;
+  document.getElementById('editMessage').open = false;
+  document.getElementById('editMessageText').textContent = t.raw_body || '';
   document.getElementById('editDialog').style.display = 'flex';
 
+  document.getElementById('editStandingRow').hidden = true;
+  if (!merchant && !credit) {
+    const standing = await api(`/transactions/${t.id}/standing`).catch(() => ({}));
+    if (editing?.id !== t.id) return;
+    if (standing.fits) {
+      editing.standing = standing;
+      document.getElementById('editStandingText').textContent = standingText(t);
+      document.getElementById('editStandingRow').hidden = false;
+      showStanding();
+    }
+  }
   if (!merchant) return;
   const res = await fetch(`/api/v1/categories/${t.id}/same-merchant`);
-  const { count = 0, suggestion, entries = [] } = res.ok ? await res.json() : {};
+  const { count = 0, suggestion, remembered, entries = [] } = res.ok ? await res.json() : {};
   if (editing?.id !== t.id) return;
+  editing.remembered = remembered;
   if (suggestion && current === 'Uncategorized') {
     if (types.some(o => o.value === suggestion)) document.getElementById('editType').value = suggestion;
     else document.getElementById('editCategory').value = suggestion;
     showEditCategory();
     document.getElementById('editSub').textContent += ` · filled in from last time`;
   }
+  showRemembered();
   if (!count) return;
   document.getElementById('editOthersText').textContent = `Also change ${count === 1 ? 'the other entry' : `all ${count} other entries`} from ${merchant}`;
   document.getElementById('editOthersList').innerHTML = entries.map(e => {
@@ -2854,96 +2867,7 @@ function showOthersPicked() {
   all.indeterminate = picked > 0 && picked < boxes.length;
 }
 
-// The button shows what the entry is marked as, with the same icon as the lists
-const RENAME_ICON = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M19 8v6M22 11h-6"/></svg>';
-
-function setPersonButton(text, kind, label) {
-  const toggle = document.getElementById('editIsToggle');
-  toggle.innerHTML = `${KIND_ICONS[kind] ? kindIcon(kind) : RENAME_ICON}<span id="editIsToggleText">${escapeHtml(text)}</span>`;
-  toggle.setAttribute('aria-label', label);
-  toggle.classList.toggle('marked', Boolean(KIND_ICONS[kind]));
-}
-
-// A small panel on the button, so the form underneath doesn't move
-function togglePersonPanel() {
-  const panel = document.getElementById('editIsPanel');
-  if (!panel.hidden) return closePersonPanel();
-  panel.hidden = false;
-  document.getElementById('editIsToggle').setAttribute('aria-expanded', 'true');
-  const search = document.getElementById('editIsSearch');
-  search.value = '';
-  showMarkChoices();
-  showPeopleChoices();
-  // The quick choice comes first, so it gets the focus
-  document.querySelector('#editIsMark button').focus();
-}
-
 const kindLabel = kind => kind === 'business' ? 'Business' : 'Person';
-
-// Marking without renaming: nothing to type
-function showMarkChoices() {
-  // What is already set, or just picked, shows as selected
-  const current = editing.who?.kind || editing.personKind;
-  const guessed = !editing.who && editing.kindGuessed;
-  const kinds = current || editing.guess !== 'business' ? ['person', 'business'] : ['business', 'person'];
-  document.getElementById('editIsMark').innerHTML =
-    `<div class="muted">${guessed ? 'Looks like (worked out from the name)' : current ? 'Marked as' : 'Not marked yet. Keep this name, mark as'}</div>` +
-    kinds.map(kind => `<button type="button" class="chip" aria-pressed="${kind === current}" onclick="markAs('${kind}')">${kind === current ? '✓ ' : ''}${kindLabel(kind)}</button>`).join('');
-}
-
-function markAs(kind) {
-  editing.who = editing.personId
-    // picking the guessed type confirms it
-    ? { id: editing.personId, name: editing.personName, kind, switched: kind !== editing.personKind || editing.kindGuessed }
-    : { id: null, name: editing.bankName, kind, keep: true };
-  setPersonButton(kindLabel(kind), kind, `Marked as ${kind}. Change`);
-  closePersonPanel();
-  document.getElementById('editIsToggle').focus();
-}
-
-function closePersonPanel() {
-  document.getElementById('editIsPanel').hidden = true;
-  document.getElementById('editIsToggle').setAttribute('aria-expanded', 'false');
-}
-
-function showPeopleChoices() {
-  const typed = document.getElementById('editIsSearch').value.trim();
-  const wanted = typed.toLowerCase();
-  const all = editing?.names || [];
-  const chosen = editing?.who?.id ?? editing?.personId;
-  // The current name leads the list
-  const found = all.filter(p => [p.name.toLowerCase(), ...p.aliases].some(n => n.includes(wanted)))
-    .sort((a, b) => (b.id === chosen) - (a.id === chosen));
-  const exact = all.some(p => p.name.toLowerCase() === wanted);
-  // A new name needs to be one or the other; the likelier one comes first
-  const kinds = editing?.guess === 'business' ? ['business', 'person'] : ['person', 'business'];
-  document.getElementById('editIsList').innerHTML = found.map(p =>
-    `<button type="button" class="person-choice" aria-pressed="${p.id === chosen}" onclick="pickPerson(${p.id}, ${jsArg(p.name)})">${escapeHtml(p.name)}<span class="muted">${p.id === chosen ? '✓ ' : ''}${p.kind === 'business' ? 'Business' : 'Person'}</span></button>`).join('') +
-    (exact ? '' : editing?.personId ? (typed
-      ? `<button type="button" class="person-choice add" onclick="renameCurrent(${jsArg(typed)})">Rename to "${escapeHtml(typed)}"</button>` : '')
-    : kinds.map(kind =>
-      `<button type="button" class="person-choice add" onclick="pickPerson(null, ${jsArg(typed)}, '${kind}')">+ Add ${typed ? `"${escapeHtml(typed)}"` : ''} as ${kind}</button>`).join(''));
-}
-
-function renameCurrent(name) {
-  editing.who = { id: editing.personId, name, rename: true };
-  setPersonButton(`Renamed: ${name}`, editing.personKind, `Will be renamed to ${name}. Change`);
-  closePersonPanel();
-  document.getElementById('editIsToggle').focus();
-}
-
-// Only remembered here; nothing is saved until Save
-function pickPerson(id, name, kind) {
-  const search = document.getElementById('editIsSearch');
-  if (!id && !name) {
-    search.placeholder = 'Type the new name first';
-    return search.focus();
-  }
-  editing.who = { id, name, kind };
-  setPersonButton(`Renamed: ${name}`, editing.who.kind || (editing.names || []).find(n => n.id === id)?.kind, `Will show as ${name}. Change`);
-  closePersonPanel();
-  document.getElementById('editIsToggle').focus();
-}
 
 // ----- who a repayment is with -----
 let repaySort = { key: 'name', order: 'asc' };
@@ -2963,6 +2887,7 @@ function toggleRepayPanel() {
   const search = document.getElementById('editPersonSearch');
   search.value = '';
   showRepayChoices();
+  placeLists();
   search.focus();
 }
 
@@ -3007,8 +2932,9 @@ function pickRepay(id) {
 
 // A click elsewhere, or Escape, closes an open panel and leaves the window open
 const PANELS = [
-  ['editIsPanel', 'editIsToggle', () => closePersonPanel()],
-  ['editPersonPanel', 'editPersonButton', () => closeRepayPanel()]
+  ['nameKindPanel', 'nameKindToggle', () => closeKindPanel()],
+  ['editPersonPanel', 'editPersonButton', () => closeRepayPanel()],
+  ['choicePanel', () => `${choosing.id}Button`, () => closeChoices()]
 ];
 document.addEventListener('click', event => {
   if (!event.target.isConnected) return;
@@ -3021,7 +2947,7 @@ function closeOpenPanel() {
   const open = PANELS.find(([panelId]) => document.getElementById(panelId)?.hidden === false);
   if (!open) return false;
   open[2]();
-  document.getElementById(open[1]).focus();
+  document.getElementById(typeof open[1] === 'function' ? open[1]() : open[1])?.focus();
   return true;
 }
 document.addEventListener('keydown', event => {
@@ -3031,11 +2957,254 @@ document.addEventListener('keydown', event => {
 function showEditCategory() {
   const type = document.getElementById('editType').value;
   document.getElementById('editCategoryField').hidden = type !== '';
+  showChoice('editType');
+  showChoice('editCategory');
   document.getElementById('editPersonField').hidden = type !== 'Repayments';
   document.getElementById('editPassField').hidden = !(type === 'Pass-through' && editing?.credit);
   // A remembered repayment would claim all future money from that name
   document.getElementById('editRemember').closest('#editMerchantOptions').classList.toggle('no-remember', ['Repayments', 'Pass-through'].includes(type));
   if (['Repayments', 'Pass-through'].includes(type)) document.getElementById('editRemember').checked = false;
+  else showRemembered();
+  showStanding();
+}
+
+// ----- a dropdown in the site's own style -----
+// The <select> stays, unseen, as the list and the value; this shows it as the same pop-up as "With whom"
+const choicePanel = document.createElement('div');
+choicePanel.id = 'choicePanel';
+choicePanel.className = 'popup-shade';
+choicePanel.hidden = true;
+choicePanel.onclick = event => { if (event.target === choicePanel) closeOpenPanel(); };
+let choosing = null; // { id, title, canAdd }
+
+// A list opens right below its box, and above it only where there is too little room below
+const openLists = () => [
+  [choicePanel, choosing && document.getElementById(`${choosing.id}Button`)],
+  [document.getElementById('editPersonPanel'), document.getElementById('editPersonButton')]
+].filter(([panel, button]) => panel && !panel.hidden && button);
+
+function placeLists() {
+  const width = document.documentElement.clientWidth;
+  const height = window.visualViewport?.height || window.innerHeight; // less the phone's keyboard
+  openLists().forEach(([panel, button]) => {
+    const list = panel.querySelector('.popup-box');
+    const at = button.getBoundingClientRect();
+    const below = height - at.bottom - 12, above = at.top - 12;
+    const up = below < Math.min(list.scrollHeight, 240) && above > below;
+    const wide = Math.min(Math.max(at.width, 260), width - 16);
+    list.style.width = `${wide}px`;
+    list.style.left = `${Math.max(8, Math.min(at.left, width - wide - 8))}px`;
+    list.style.top = up ? 'auto' : `${at.bottom + 4}px`;
+    list.style.bottom = up ? `${panel.clientHeight - at.top + 4}px` : 'auto';
+    list.style.maxHeight = `${Math.max(up ? above : below, 120)}px`;
+  });
+}
+// It stays with its box when the page or the window behind it moves
+window.addEventListener('scroll', event => { if (!event.target.closest?.('.popup-box')) placeLists(); }, true);
+window.addEventListener('resize', placeLists);
+window.visualViewport?.addEventListener('resize', placeLists);
+
+function showChoice(id) {
+  const select = document.getElementById(id);
+  const button = document.getElementById(`${id}Button`);
+  button.innerHTML = `<span>${escapeHtml(select.selectedOptions[0]?.text || 'Choose')}</span>`;
+  button.disabled = select.disabled;
+  if (button.dataset.title) button.setAttribute('aria-label', `${button.dataset.title}: ${button.textContent}`);
+}
+
+// Turns the plain dropdowns in a page or a dialog into the site's own. The code around them goes
+// on using the <select>: what it sets, fills in or focuses shows on the button
+const ownValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+function dressSelects(root) {
+  root.querySelectorAll('select.input-control').forEach(select => {
+    const { id } = select;
+    const label = select.labels[0];
+    const around = label?.contains(select);
+    const title = select.getAttribute('aria-label') || (around ? label.firstChild.textContent : label?.textContent || '').trim();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = `${id}Button`;
+    button.className = 'input-control picker-button';
+    button.style.cssText = select.style.cssText;
+    button.dataset.title = title;
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-expanded', 'false');
+    if (select.hasAttribute('aria-describedby')) button.setAttribute('aria-describedby', select.getAttribute('aria-describedby'));
+    button.onclick = () => openChoices(id, title);
+    if (label && !around) label.htmlFor = button.id;
+    select.before(button);
+    select.className = '';
+    select.hidden = true;
+    // The browser can't point at an unseen field, so a missing choice is caught on submit, below
+    if (select.required) { select.required = false; select.dataset.needed = title.toLowerCase(); }
+    select.focus = options => button.focus(options);
+    Object.defineProperty(select, 'value', {
+      get() { return ownValue.get.call(this); },
+      set(value) { ownValue.set.call(this, value); showChoice(id); }
+    });
+    new MutationObserver(() => button.isConnected && showChoice(id)).observe(select, { childList: true, attributes: true, attributeFilter: ['disabled'] });
+    showChoice(id);
+  });
+}
+dressSelects(document);
+
+document.addEventListener('submit', event => {
+  const missing = [...event.target.querySelectorAll('select[data-needed]')].find(s => !s.value);
+  if (!missing) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  missing.focus();
+  showToast(`Choose the ${missing.dataset.needed}`, 'danger');
+}, true);
+
+function openChoices(id, title, canAdd = false) {
+  choosing = { id, title, canAdd };
+  const button = document.getElementById(`${id}Button`);
+  // Inside a dialog it belongs to that dialog; on the page nothing may sit above it
+  (button.closest('[role=dialog]') ? button.parentElement : document.body).append(choicePanel);
+  button.setAttribute('aria-expanded', 'true');
+  choicePanel.hidden = false;
+  drawChoices();
+}
+
+function closeChoices() {
+  choicePanel.hidden = true;
+  if (choosing) document.getElementById(`${choosing.id}Button`)?.setAttribute('aria-expanded', 'false');
+}
+
+const choiceBox = (title, inside) => `<div class="popup-box" role="dialog" aria-modal="true" aria-label="${title}">${inside}</div>`;
+
+function drawChoices() {
+  const { id, title } = choosing;
+  const many = document.getElementById(id).options.length > 10;
+  choicePanel.innerHTML = choiceBox(escapeHtml(title), `
+    ${many ? `<input id="choiceSearch" class="input-control" type="search" autocomplete="off" placeholder="Search" aria-label="Search ${escapeHtml(title.toLowerCase())}" oninput="listChoices()">` : ''}
+    <div id="choiceList" class="choice-list"></div>
+    <div id="choiceAdd" class="choice-add"></div>`);
+  listChoices();
+  placeLists();
+  const current = choicePanel.querySelector('[aria-pressed="true"]');
+  current?.scrollIntoView({ block: 'nearest' });
+  // On a phone the keyboard would cover the list, so there the search waits for a tap
+  const search = document.getElementById('choiceSearch');
+  (search && matchMedia('(hover: hover)').matches ? search : current || choicePanel.querySelector('.person-choice'))?.focus();
+}
+
+function listChoices() {
+  const { id, canAdd } = choosing;
+  const select = document.getElementById(id);
+  const typed = (document.getElementById('choiceSearch')?.value || '').trim();
+  const found = [...select.options].filter(o => o.text.toLowerCase().includes(typed.toLowerCase()));
+  document.getElementById('choiceList').innerHTML = found.map(o => {
+    const on = o.value === select.value;
+    return `<button type="button" class="person-choice" aria-pressed="${on}" onclick="choose(${jsArg(o.value)})"><span>${escapeHtml(o.text)}</span>${on ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
+  }).join('') || '<div class="muted">Nothing by that name.</div>';
+  document.getElementById('choiceAdd').innerHTML = canAdd
+    ? `<button type="button" class="person-choice add" onclick="askNewCategory(${jsArg(found.length ? '' : typed)})">+ New category${found.length || !typed ? '' : ` “${escapeHtml(typed)}”`}</button>` : '';
+}
+
+function choose(value) {
+  const select = document.getElementById(choosing.id);
+  select.value = value;
+  showChoice(choosing.id);
+  closeOpenPanel();
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+// The same pop-up, now asking for a name
+function askNewCategory(name) {
+  choicePanel.innerHTML = choiceBox('New category', `
+    <h3 class="panel-title">New category</h3>
+    <div><label for="newChoice">Name</label>
+      <input id="newChoice" class="input-control" maxlength="40" autocomplete="off" placeholder="For example, Pets" value="${escapeHtml(name)}" aria-describedby="newChoiceError">
+      <p id="newChoiceError" class="choice-error" role="alert"></p></div>
+    <div class="edit-actions">
+      <button type="button" class="btn btn-secondary" onclick="drawChoices()">Back</button>
+      <button type="button" class="btn btn-primary" id="newChoiceAdd" onclick="addNewCategory()">Add</button>
+    </div>`);
+  placeLists();
+  document.getElementById('newChoice').focus();
+}
+
+async function addNewCategory() {
+  const { id } = choosing;
+  const box = document.getElementById('newChoice');
+  const add = document.getElementById('newChoiceAdd');
+  const error = document.getElementById('newChoiceError');
+  if (add.disabled) return;
+  error.textContent = box.value.trim() ? '' : 'Type a name first';
+  if (error.textContent) return box.focus();
+  add.disabled = true;
+  try {
+    const { name } = await api('/categories', { name: box.value });
+    loadCategoryCatalog();
+    if (!box.isConnected || choicePanel.hidden) return; // closed meanwhile: added, not chosen
+    const select = document.getElementById(id);
+    select.add(new Option(name, name));
+    choose(name);
+  } catch (err) {
+    error.textContent = err.message;
+    add.disabled = false;
+    box.focus();
+  }
+}
+
+// Enter must not save the window underneath; the arrows move through the list; Tab stays inside
+choicePanel.addEventListener('keydown', event => {
+  if (event.key === 'Tab') {
+    const stops = [...choicePanel.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent);
+    const [edge, other] = event.shiftKey ? [stops[0], stops[stops.length - 1]] : [stops[stops.length - 1], stops[0]];
+    event.stopPropagation();
+    if (document.activeElement === edge) { event.preventDefault(); other.focus(); }
+    return;
+  }
+  if (event.key === 'Enter' && event.target.id === 'choiceSearch') {
+    event.preventDefault();
+    choicePanel.querySelector('.person-choice')?.click();
+  } else if (event.key === 'Enter' && event.target.id === 'newChoice') {
+    event.preventDefault();
+    addNewCategory();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const rows = [...choicePanel.querySelectorAll('.person-choice')];
+    if (!rows.length) return;
+    event.preventDefault();
+    const at = rows.indexOf(document.activeElement);
+    rows[event.key === 'ArrowDown' ? Math.min(at + 1, rows.length - 1) : Math.max(at - 1, 0)].focus();
+  }
+});
+
+const editChoice = () => document.getElementById('editType').value || document.getElementById('editCategory').value;
+
+// Ticked while the choice is the one already remembered. A different choice unticks it, so a
+// one-off change doesn't replace what is remembered. A tick the user set is left alone
+function showRemembered() {
+  const remembered = editing?.remembered;
+  if (!editing?.rememberTouched) document.getElementById('editRemember').checked = Boolean(remembered) && remembered === editChoice();
+  const note = document.getElementById('editRememberNote');
+  note.hidden = !remembered || remembered === editChoice();
+  note.textContent = note.hidden ? '' : `Now remembered as ${remembered}`;
+}
+
+const standingText = t => `Remember this for every ${money(t.amount_inr).replace(/\.00$/, '')} standing instruction from ${t.issuer || 'this bank'}`;
+
+// Ticked while this entry says what is remembered; a one-off change leaves the rest alone
+function tickStanding(boxId, noteId, rule, touched, name, category) {
+  const same = Boolean(rule) && name === (rule.name || '') && (!rule.category || rule.category === category);
+  if (!touched) document.getElementById(boxId).checked = same;
+  const note = document.getElementById(noteId);
+  note.hidden = !rule || same;
+  note.textContent = note.hidden ? '' : `Now remembered as ${[rule.name, rule.category].filter(Boolean).join(', ')}`;
+}
+
+// The same for a standing instruction, which only its amount tells apart
+function showStanding() {
+  if (editing?.standing) tickStanding('editStanding', 'editStandingNote', editing.standing.rule, editing.standingTouched, editing.ownName, editChoice());
+}
+
+// Unticking what is remembered forgets it on Save
+function rememberTouched() {
+  editing.rememberTouched = true;
+  editing.forget = !document.getElementById('editRemember').checked && Boolean(editing.remembered) && editing.remembered === editChoice();
 }
 
 function closeEditDialog() {
@@ -3050,16 +3219,6 @@ async function saveEdit(event) {
   const save = document.getElementById('editSave');
   save.disabled = true;
   try {
-    // Who the bank name belongs to is saved first, whatever else changes
-    const who = editing.who;
-    // no id means a new name, which always counts as a change
-    const linked = Boolean(who) && (!who.id || who.id !== editing.personId);
-    if (linked) {
-      const personId = who.id || (await api('/names', { name: who.name, kind: who.kind })).id;
-      await api('/people/link', { txn_id: id, person_id: personId });
-    }
-    if (who?.switched) await api(`/names/${who.id}`, { kind: who.kind });
-    if (who?.rename) await api(`/names/${who.id}`, { name: who.name });
     const person = document.getElementById('editType').value === 'Repayments' && editing.repayTo;
     if (person) {
       await api(`/people/${person}/payment`, { txn_id: id });
@@ -3082,16 +3241,20 @@ async function saveEdit(event) {
       body: JSON.stringify({
         category: document.getElementById('editType').value || document.getElementById('editCategory').value,
         other_ids: [...document.querySelectorAll('.other-pick:checked')].map(box => Number(box.value)),
-        remember: document.getElementById('editRemember').checked
+        remember: document.getElementById('editRemember').checked,
+        forget: Boolean(editing.forget)
       })
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Could not save that change');
     const changed = new Map((await res.json()).map(t => [t.id, t]));
+    // Last, as it copies the name and category just saved
+    const standing = Boolean(editing.standing && editing.standingTouched);
+    const more = standing ? (await api(`/transactions/${id}/standing`, { on: document.getElementById('editStanding').checked }, 'PUT')).changed : 0;
     closeEditDialog();
     // Redraw from what is already loaded, so the list keeps its length and position
     allTxnsCache = allTxnsCache.map(t => changed.get(t.id) || t);
-    // A new name can apply to other rows too, so those are fetched again
-    if (linked || who?.switched || who?.rename) loadFullTransactions();
+    // A standing instruction fills in other rows too, so those are fetched again
+    if (more) loadFullTransactions();
     document.getElementById('fullTransactionsTable').innerHTML = allTxnsCache.map(t => renderTransactionRow(t, true)).join('');
     document.getElementById('fullTransactionsMobile').innerHTML = allTxnsCache.map(t => renderMobileTransactionCard(t)).join('');
     const filters = txFilters();
@@ -3099,11 +3262,199 @@ async function saveEdit(event) {
     loadSummaryStats();
     loadRecentTransactions();
     loadUnreviewedQueue();
-    showToast(changed.size > 1 ? `Updated ${changed.size} entries` : 'Updated', 'success');
+    showToast(changed.size + more > 1 ? `Updated ${changed.size + more} entries` : 'Updated', 'success');
     // The dialog returns focus to a button that has just been redrawn
     setTimeout(() => [...document.querySelectorAll(`[data-edit="${id}"]`)].find(el => el.offsetParent)?.focus({ preventScroll: true }), 0);
   } catch (err) {
     console.error('Failed to change category:', err);
+    showToast(err.message || 'Could not save that change', 'danger');
+  } finally {
+    save.disabled = false;
+  }
+}
+
+// ----- name, note and history: opened from an entry's name -----
+let naming = null;
+
+async function openEntryName(txnId) {
+  const t = allTxnsCache.concat(recentTxnsCache, unreviewedCache).find(x => x.id === txnId);
+  if (!t) return;
+  const el = id => document.getElementById(id);
+  const bank = t.merchant_clean && t.merchant_clean.toLowerCase() !== 'transaction' ? t.merchant_clean : '';
+  const usual = t.person_name || bank; // what the row shows without a name of its own
+  const credit = t.transaction_type === 'credit';
+  naming = { t, bank, usual, name: t.own_name || usual, note: t.notes || '' };
+
+  el('nameTitle').textContent = naming.name || t.merchant_raw || 'Transaction';
+  const day = t.transacted_at_utc ? new Date(t.transacted_at_utc).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) : '';
+  el('nameSub').textContent = [`${money(t.amount_inr)} ${credit ? 'received' : 'paid'}`, t.issuer || 'Bank', day].filter(Boolean).join(' · ');
+  el('nameInput').value = naming.name;
+  el('nameInput').placeholder = usual || (credit ? 'Who was this from?' : 'Who was this paid to?');
+  el('nameNote').value = naming.note;
+  el('nameHistory').hidden = true;
+  el('nameEvery').checked = false;
+  closeKindPanel();
+  showNameChoices();
+  el('nameDialog').style.display = 'flex';
+  // After the window has taken the focus for itself. On a phone the keyboard would cover it
+  if (matchMedia('(hover: hover)').matches) setTimeout(() => { if (naming?.t === t) el('nameInput').select(); }, 60);
+
+  const still = () => naming?.t === t;
+  const quiet = promise => promise.catch(() => null); // the name and note work without these
+  const [history, standing, typed, known] = await Promise.all([
+    quiet(api(`/transactions/${t.id}/history`)),
+    !bank && !credit ? quiet(api(`/transactions/${t.id}/standing`)) : null,
+    quiet(api('/transactions/names')), quiet(api('/names'))]);
+  if (!still()) return;
+  naming.known = known || [];
+  const names = new Map([...(typed || []), ...naming.known.map(n => n.name)].map(n => [n.toLowerCase(), n]));
+  el('ownNames').innerHTML = [...names.values()].map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+  if (standing?.fits) naming.standing = standing;
+  if (history?.name) showNameHistory(history);
+  showNameChoices();
+}
+
+function showNameHistory(history) {
+  naming.history = history;
+  const line = (label, { count, amount_inr }) => count
+    ? `<div><dt>${label} ${count === 1 ? 'once' : `${count} times`}</dt><dd>${money(amount_inr)}</dd></div>` : '';
+  const total = history.paid.count + history.received.count;
+  const box = document.getElementById('nameHistory');
+  box.innerHTML = `<div class="name-sums"><p class="muted">Last 12 months</p><dl>${line('Paid', history.paid)}${line('Received', history.received)}</dl>${total ? '' : 'No payments'}</div>` +
+    (total > 1 ? `<button type="button" onclick="openNamed()">See ${total === 2 ? 'both' : `all ${total}`} payments<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>` : '');
+  box.hidden = false;
+}
+
+// For a person or shop the box is only worth showing once the name has changed
+function showNameChoices() {
+  const { t, bank, usual, name, standing, touched } = naming;
+  const typed = document.getElementById('nameInput').value.trim();
+  const every = Boolean(bank) && typed !== '' && typed !== name && typed !== usual;
+  showKind();
+  document.getElementById('nameEveryRow').hidden = !every && !standing;
+  if (standing) {
+    document.getElementById('nameEveryText').textContent = standingText(t);
+    tickStanding('nameEvery', 'nameEveryNote', standing.rule, touched, typed, t.category || 'Uncategorized');
+  } else {
+    document.getElementById('nameEveryText').textContent = `Use this name for every payment with ${usual}`;
+    if (!every) document.getElementById('nameEvery').checked = false;
+  }
+}
+
+// ----- person or business -----
+// A name of the entry's own is marked for this entry alone; otherwise everything from that payee is
+function kindIsOwn() {
+  const { bank, usual } = naming;
+  const typed = document.getElementById('nameInput').value.trim();
+  return typed !== '' && typed !== usual && !(bank && document.getElementById('nameEvery').checked);
+}
+
+const NO_KIND_ICON = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M19 8v6M22 11h-6"/></svg>';
+
+function showKind() {
+  const { t, bank, kind } = naming;
+  const shown = kind || t.shown_kind;
+  const toggle = document.getElementById('nameKindToggle');
+  toggle.hidden = !bank && !document.getElementById('nameInput').value.trim(); // nobody to mark yet
+  toggle.innerHTML = `${kindIcon(shown) || NO_KIND_ICON}<span>${shown ? kindLabel(shown) : 'Person or business'}</span>`;
+  toggle.setAttribute('aria-label', shown ? `${kindLabel(shown)}. Change` : 'Not marked yet. Mark as person or business');
+  toggle.classList.toggle('marked', Boolean(shown));
+}
+
+function toggleKindPanel() {
+  const panel = document.getElementById('nameKindPanel');
+  if (!panel.hidden) return closeKindPanel();
+  const { t, usual, kind } = naming;
+  const current = kind || t.shown_kind;
+  const sure = kind || (t.own_name ? t.own_kind : t.person_id && !t.kind_guessed);
+  panel.innerHTML = `<div class="muted">${!current ? 'Not marked yet. Mark as' : sure ? 'Marked as' : 'Looks like (worked out from the name)'}</div>` +
+    ['person', 'business'].map(k => `<button type="button" class="chip" aria-pressed="${k === current}" onclick="pickKind('${k}')">${k === current ? '✓ ' : ''}${kindLabel(k)}</button>`).join('') +
+    `<div class="muted">${kindIsOwn() ? 'For this entry only' : `For every payment with ${escapeHtml(usual)}`}</div>`;
+  panel.hidden = false;
+  document.getElementById('nameKindToggle').setAttribute('aria-expanded', 'true');
+  panel.querySelector('button').focus();
+}
+
+// Saved with the rest of the window
+function pickKind(kind) {
+  naming.kind = kind;
+  showKind();
+  closeKindPanel();
+  document.getElementById('nameKindToggle').focus();
+}
+
+function closeKindPanel() {
+  document.getElementById('nameKindPanel').hidden = true;
+  document.getElementById('nameKindToggle').setAttribute('aria-expanded', 'false');
+}
+
+// The same name and the same 12 months as the summary, so the two agree
+function openNamed() {
+  const { name, from, to } = naming.history;
+  closeEntryName();
+  Object.values(FILTER_IDS).forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('namedFilter').replaceChildren(new Option('All names', ''), new Option(name, name, true, true));
+  updateCategoryFilter();
+  txDates = { range: 'custom', from, to };
+  // The list takes the box's step, or leaving that step would bring the old dates back
+  if (history.state?.box) history.replaceState(null, '');
+  showSection('transactions');
+}
+
+function closeEntryName() {
+  document.getElementById('nameDialog').style.display = 'none';
+  naming = null;
+}
+
+async function saveEntryName(event) {
+  event.preventDefault();
+  if (!naming) return;
+  const { t, bank, usual, name: before, standing, touched, kind: picked, known = [] } = naming;
+  const name = document.getElementById('nameInput').value.trim();
+  const note = document.getElementById('nameNote').value.trim();
+  const ticked = document.getElementById('nameEvery').checked;
+  const everyone = Boolean(bank) && ticked && name !== '' && name !== before;
+  const save = document.getElementById('nameSave');
+  save.disabled = true;
+  try {
+    if (everyone) {
+      const same = known.find(n => n.name.toLowerCase() === name.toLowerCase());
+      if (t.person_id && (!same || same.id === t.person_id)) await api(`/names/${t.person_id}`, { name, ...(picked && { kind: picked }) });
+      else {
+        const kind = picked || t.person_kind || (/^\s*(mr|mrs|ms|dr)\b/i.test(bank) || !['credit', 'prepaid', 'debit'].includes(t.card_type) ? 'person' : 'business');
+        const id = same ? same.id : (await api('/names', { name, kind })).id;
+        await api('/people/link', { txn_id: t.id, person_id: id });
+        if (same && picked && picked !== same.kind) await api(`/names/${id}`, { kind: picked });
+      }
+    }
+    // The usual name, or none, takes this entry's own name away again
+    const own = everyone || name === usual ? '' : name;
+    if (picked && !own && !everyone && bank) {
+      if (t.person_id) await api(`/names/${t.person_id}`, { kind: picked });
+      else {
+        const { id } = await api('/names', { name: bank, kind: picked });
+        await api('/people/link', { txn_id: t.id, person_id: id });
+      }
+    }
+    const details = { ...(own !== (t.own_name || '') && { name: own }), ...(note !== naming.note && { note }), ...(own && picked && { kind: picked }) };
+    let message = 'Updated';
+    if (Object.keys(details).length) {
+      const saved = await api(`/transactions/${t.id}/details`, details, 'PUT');
+      // A name that is always the same category files an unsorted payment too
+      if (details.name && saved.needs_review && saved.suggested_category) {
+        await api(`/categories/${t.id}/assign`, { category: saved.suggested_category });
+        message = `Named, and filed under ${saved.suggested_category}`;
+      }
+    }
+    if (standing && touched) {
+      const { changed } = await api(`/transactions/${t.id}/standing`, { on: ticked }, 'PUT');
+      if (changed) message = `Updated ${changed + 1} entries`;
+    }
+    closeEntryName();
+    refreshAfterSplit();
+    showToast(message, 'success');
+  } catch (err) {
+    console.error('Failed to save the name:', err);
     showToast(err.message || 'Could not save that change', 'danger');
   } finally {
     save.disabled = false;
@@ -3117,7 +3468,8 @@ const DIALOG_CLOSERS = {
   peopleDialog: () => closePeopleDialog(),
   debugRawModal: () => closeRawMessageDebug(),
   debugNotesModal: () => closeDevNotesModal(),
-  editDialog: () => closeEditDialog()
+  editDialog: () => closeEditDialog(),
+  nameDialog: () => closeEntryName()
 };
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([type=hidden]), select, textarea';
 const dialogOpeners = new Map();
@@ -3128,6 +3480,7 @@ let steppingOut = false;
 
 function closeBoxOnBack(e) {
   const boxes = [...dialogOpeners.keys()];
+  if (!boxes.length) closeChoices(); // a list opened on the page being left
   const asked = !steppingOut;
   steppingOut = false;
   if (e.state?.box) {

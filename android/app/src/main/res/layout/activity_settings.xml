@@ -131,14 +131,13 @@
 
                     </com.google.android.material.textfield.TextInputLayout>
 
-                    <com.google.android.material.button.MaterialButton
+                    <Button
                         android:id="@+id/btnSaveSettings"
-                        style="@style/Widget.Material3.Button"
+                        style="@style/Button.Main"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
                         android:layout_marginTop="18dp"
-                        android:text="Save"
-                        app:cornerRadius="12dp" />
+                        android:text="Save" />
                 </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>
@@ -184,29 +183,25 @@
 
                     </LinearLayout>
 
-                    <com.google.android.material.button.MaterialButton
+                    <Button
                         android:id="@+id/btnBackfillAction"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Button.Quiet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Read"
-                        android:textSize="12sp"
-                        app:cornerRadius="10dp" />
+                        android:text="Read" />
 
                 </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>
 
-            <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnOpenIgnoredRules"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="12dp"
+            <Button
+                android:id="@+id/btnOpenIgnoredRules"
+                style="@style/Button.Quiet"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginBottom="24dp"
-                        android:text="Ignored messages"
-                        app:cornerRadius="12dp"
-                        app:strokeColor="@color/outline_variant" />
+                android:layout_marginTop="12dp"
+                android:text="Ignored messages" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

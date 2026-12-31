@@ -80,3 +80,23 @@ def test_only_the_picked_entries_change(client, db):
     assert sorted(t["id"] for t in res.json()) == sorted([first.id, picked.id])
     db.expire_all()
     assert left.category == "Uncategorized"
+
+
+def test_a_remembered_choice_is_shown_and_can_be_forgotten(client, db):
+    entry, other = _txn("Sample Traders"), _txn("Sample Traders")
+    db.add_all([entry, other])
+    db.commit()
+    remembered = lambda: client.get(f"/api/v1/categories/{entry.id}/same-merchant").json()["remembered"]
+    assign = lambda **body: client.post(f"/api/v1/categories/{entry.id}/assign", json=body)
+
+    assert remembered() is None
+    assign(category="Grocery", remember=True)
+    assert remembered() == "Grocery"
+    # A one-off change leaves it alone
+    assign(category="Gifts")
+    assert remembered() == "Grocery"
+    # Forgetting isn't undone by the shop having the same category on another entry
+    other.category, other.review_source = "Grocery", "user"
+    db.commit()
+    assign(category="Grocery", forget=True)
+    assert remembered() is None

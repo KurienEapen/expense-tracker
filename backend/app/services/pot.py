@@ -12,6 +12,7 @@ from app.categorizer.money_movement import POT_CONTRIBUTION, SELF_TRANSFER
 from app.models.pot import PotAccount, PotChange
 from app.models.transaction import Transaction
 from app.parser.normalizer import is_self_account_transfer
+from app.services import set_aside
 
 RULE = "account_rule"
 # Charges the bank takes from the account are real spending and stay as they are
@@ -32,6 +33,9 @@ def apply_pots(db: Session) -> int:
     """Brings every entry in line with the pot rules. Safe to run again. Returns how many changed."""
     changed = 0
     for pot in db.query(PotAccount).all():
+        if pot.kind == set_aside.KIND:
+            changed += set_aside.apply(db, pot)
+            continue
         done = {c.txn_id for c in db.query(PotChange)}
         live = db.query(Transaction).filter(Transaction.status != "ignored")
         own = live.filter(Transaction.issuer == pot.issuer, Transaction.card_last4 == pot.card_last4)
@@ -75,6 +79,7 @@ def apply_pots(db: Session) -> int:
 
 
 def remove_pot(db: Session, pot: PotAccount) -> None:
+    set_aside.release(db, pot)
     for change in db.query(PotChange).filter(PotChange.pot_id == pot.id):
         txn = db.get(Transaction, change.txn_id)
         # An entry the user has since edited by hand keeps their choice

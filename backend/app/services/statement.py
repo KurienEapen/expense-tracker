@@ -35,6 +35,7 @@ from app.parser.dedup import digits_agree, extract_references, names_agree, same
 from app.parser.normalizer import clean_merchant, is_self_account_transfer
 from app.schemas.amounts import MAX_PAISE
 from app.services.people import save_guesses
+from app.services import amount_rule
 from app.services.pot import RULE as POT_RULE
 from app.services.pot import apply_pots
 from app.services.spend import IST
@@ -855,7 +856,7 @@ def _settle_in(db: Session, added: list, changed: dict) -> None:
 
 # ----- taking it back -----
 # Who set the category, when it was not the user on this very entry
-_NOT_BY_HAND = (None, "auto", "learned_cascade", "user_rule_cascade", POT_RULE)
+_NOT_BY_HAND = (None, "auto", "learned_cascade", "user_rule_cascade", POT_RULE, amount_rule.SOURCE)
 
 
 def _changed_since(db: Session, txn: Transaction) -> Optional[str]:
@@ -875,7 +876,9 @@ def _changed_since(db: Session, txn: Transaction) -> Optional[str]:
     by_date = [t for t in txn.tags if t.auto_tag_active and t.start_date and t.end_date
                and t.start_date <= txn.transacted_at_utc + IST <= t.end_date]
     untagged = db.query(TagExclusion).filter(TagExclusion.transaction_id == txn.id).first()
-    if by_hand or txn.notes or len(by_date) != len(txn.tags) or untagged:
+    rule = amount_rule.find(db, txn)
+    named = txn.own_name and txn.own_name != (rule.name if rule else None)
+    if by_hand or txn.notes or named or len(by_date) != len(txn.tags) or untagged:
         return "it has since been edited"
     return None
 

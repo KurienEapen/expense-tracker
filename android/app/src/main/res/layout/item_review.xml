@@ -18,6 +18,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
@@ -25,6 +26,9 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center_vertical"
+                android:minHeight="48dp"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -49,17 +53,17 @@
 
         <Button
             android:id="@+id/btnSuggest"
+            style="@style/Button.Main"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp" />
+            android:layout_marginTop="8dp" />
 
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/chips"
+        <LinearLayout
+            android:id="@+id/choices"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            app:chipSpacingHorizontal="8dp" />
+            android:layout_marginTop="4dp"
+            android:orientation="vertical" />
 
         <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/cbRemember"
@@ -69,14 +73,45 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
-        <Button
-            android:id="@+id/btnNotExpense"
-            style="?attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
+        <com.google.android.material.divider.MaterialDivider
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:minHeight="48dp"
-            android:text="Not an expense"
-            android:textColor="@color/text_secondary" />
+            android:layout_marginVertical="12dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false">
+
+            <Button
+                android:id="@+id/btnDetails"
+                style="@style/Button.Quiet.Action"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:text="Name or note"
+                app:icon="@drawable/ic_edit" />
+
+            <Button
+                android:id="@+id/btnSplit"
+                style="@style/Button.Quiet.Action"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:text="Split"
+                app:icon="@drawable/ic_people" />
+
+            <Button
+                android:id="@+id/btnNotExpense"
+                style="@style/Button.Quiet.Action"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:contentDescription="Not an expense"
+                android:layout_weight="1"
+                android:text="Not expense"
+                app:icon="@drawable/ic_block" />
+        </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

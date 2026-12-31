@@ -20,4 +20,6 @@
     <color name="status_warning_bg">#FBF1DC</color>
     <color name="status_error">#B3362C</color>
     <color name="status_error_bg">#FCE8E6</color>
+    <color name="quiet">#DEDDD8</color>
+    <color name="choice_on">#D3E8DF</color>
 </resources>

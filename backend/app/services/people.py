@@ -15,7 +15,7 @@ from app.models.transaction import Transaction
 
 REPAYMENTS = "Repayments"
 ASK_FROM_PAISE = 35000
-_NOT_SHARED = ("transfer", "rewards", "loan", "card bill", "investment", "cash", "repayment")
+_NOT_SHARED = ("transfer", "rewards", "loan", "card bill", "investment", "cash", "repayment", "family support", "set aside")
 
 
 class PeopleError(ValueError):
@@ -221,7 +221,7 @@ def not_shared(db: Session, txn: Transaction) -> None:
 
 def should_ask_split(db: Session, txn: Transaction) -> bool:
     """₹350 and up is asked. Outside food, two "Just me" answers in a row quiet a place."""
-    if txn.transaction_type != "debit" or (txn.amount_paise or 0) < ASK_FROM_PAISE:
+    if txn.transaction_type != "debit" or (txn.amount_paise or 0) < ASK_FROM_PAISE or txn.fund_id:
         return False
     category = (txn.category or "").lower()
     if txn.category in NON_SPEND_CATEGORIES or any(k in category for k in _NOT_SHARED):

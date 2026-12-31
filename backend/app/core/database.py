@@ -56,6 +56,22 @@ def migrate_sqlite_schema(bind_engine: Engine):
                     conn.execute(text("ALTER TABLE transactions ADD COLUMN location_name VARCHAR(256)"))
                 if "location_address" not in columns:
                     conn.execute(text("ALTER TABLE transactions ADD COLUMN location_address VARCHAR(512)"))
+                if "own_name" not in columns:
+                    conn.execute(text("ALTER TABLE transactions ADD COLUMN own_name VARCHAR(80)"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_transactions_own_name ON transactions (own_name)"))
+                if "own_kind" not in columns:
+                    conn.execute(text("ALTER TABLE transactions ADD COLUMN own_kind VARCHAR(16)"))
+                if "fund_id" not in columns:
+                    conn.execute(text("ALTER TABLE transactions ADD COLUMN fund_id INTEGER"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_transactions_fund_id ON transactions (fund_id)"))
+                conn.commit()
+
+            pot_columns = [row[1] for row in conn.execute(text("PRAGMA table_info(pot_accounts)")).fetchall()]
+            if pot_columns and "kind" not in pot_columns:
+                conn.execute(text("ALTER TABLE pot_accounts ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT 'shared'"))
+                conn.execute(text("ALTER TABLE pot_accounts ADD COLUMN monthly_paise BIGINT"))
+                conn.execute(text("ALTER TABLE pot_accounts ADD COLUMN balance_paise BIGINT"))
+                conn.execute(text("ALTER TABLE pot_accounts ADD COLUMN balance_at_utc DATETIME"))
                 conn.commit()
 
             people_columns = [row[1] for row in conn.execute(text("PRAGMA table_info(people)")).fetchall()]

@@ -42,7 +42,7 @@ class MerchantRuleResponse(BaseModel):
         from_attributes = True
 
 # Categories the app chose by itself; anything else was the user's own answer
-_CHOSEN_BY_APP = ("auto", "learned_cascade", "user_rule_cascade")
+_CHOSEN_BY_APP = ("auto", "learned_cascade", "user_rule_cascade", "amount_rule")
 
 @router.get("/merchant", response_model=List[MerchantRuleResponse])
 def list_merchant_rules(db: Session = Depends(get_db)):

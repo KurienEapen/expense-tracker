@@ -25,6 +25,7 @@ data class Bill(
     val merchant: String,
     val date: String,
     val category: String?,
+    val account: String?,
     @SerializedName("my_share_inr") val myShareInr: Double?,
     val people: List<BillShare> = emptyList()
 )
@@ -55,6 +56,7 @@ data class DraftMatch(
     val date: String,
     @SerializedName("amount_inr") val amountInr: Double,
     val account: String?,
+    val category: String?,
     @SerializedName("already_split") val alreadySplit: Boolean
 )
 
@@ -94,12 +96,13 @@ class SplitApi(prefs: PreferencesManager) {
     suspend fun bill(txnId: Int): Bill =
         gson.fromJson(call(Request.Builder().url("$base/$txnId")), Bill::class.java)
 
-    suspend fun read(lines: List<TextLine>): Draft =
-        gson.fromJson(post("$base/read-screenshot", mapOf("lines" to lines)), Draft::class.java)
+    /** txnId: the payment the split was opened from, if it was. */
+    suspend fun read(lines: List<TextLine>, txnId: Int?): Draft =
+        gson.fromJson(post("$base/read-screenshot", mapOf("lines" to lines, "txn_id" to txnId)), Draft::class.java)
 
     /** paid holds the positions of people already shown as having paid back. */
-    suspend fun save(txnId: Int, myShare: Double, people: List<BillShare>, paid: Set<Int>?, carried: Boolean) {
-        post("$base/$txnId", mapOf("my_share_inr" to myShare, "carried" to carried, "people" to people.mapIndexed { i, it ->
+    suspend fun save(txnId: Int, myShare: Double, people: List<BillShare>, paid: Set<Int>?, carried: Boolean, category: String?) {
+        post("$base/$txnId", mapOf("my_share_inr" to myShare, "carried" to carried, "category" to category, "people" to people.mapIndexed { i, it ->
             mapOf("person_id" to it.personId, "name" to it.name, "amount_inr" to it.amountInr,
                 "paid" to paid?.contains(i))
         }))
@@ -108,8 +111,8 @@ class SplitApi(prefs: PreferencesManager) {
     suspend fun payments(): List<DraftMatch> =
         gson.fromJson(call(Request.Builder().url("$base/payments")), object : TypeToken<List<DraftMatch>>() {}.type)
 
-    suspend fun justMe(txnId: Int) {
-        post("$base/$txnId/just-me", emptyMap<String, String>())
+    suspend fun justMe(txnId: Int, category: String? = null) {
+        post("$base/$txnId/just-me", mapOf("category" to category))
     }
 
     suspend fun friendPaid(personId: Int?, name: String, myShare: Double, title: String, category: String, day: String?) {

@@ -40,6 +40,11 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString(KEY_COLLECTION_START_DATE, "2026-11-01") ?: "2026-11-01"
         set(value) = prefs.edit().putString(KEY_COLLECTION_START_DATE, value.trim()).apply()
 
+    /** The category list as the server last sent it. */
+    var categoriesJson: String?
+        get() = prefs.getString("categories_json", null)
+        set(value) = prefs.edit().putString("categories_json", value).apply()
+
     var lastCaptureAtMs: Long
         get() = prefs.getLong("last_capture_at_ms", 0L)
         set(value) = prefs.edit().putLong("last_capture_at_ms", value).apply()

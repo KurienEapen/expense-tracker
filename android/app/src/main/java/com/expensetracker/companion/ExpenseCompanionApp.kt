@@ -1,5 +1,7 @@
 package com.expensetracker.companion
 
+import com.expensetracker.companion.data.Categories
+import com.expensetracker.companion.data.PreferencesManager
 import com.expensetracker.companion.reminder.Reminder
 import android.app.Application
 import android.util.Log
@@ -12,6 +14,8 @@ class ExpenseCompanionApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "Starting Expense Companion Application...")
+
+        Categories.restore(PreferencesManager(this))
 
         // Schedule periodic heartbeat telemetry worker
         HeartbeatWorker.schedulePeriodic(this)

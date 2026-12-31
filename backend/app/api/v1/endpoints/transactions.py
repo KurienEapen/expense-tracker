@@ -1,7 +1,7 @@
 import hashlib
-from datetime import date, timezone
+from datetime import date, timedelta, timezone
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 import csv
@@ -17,10 +17,11 @@ from app.schemas.amounts import rupees
 from sqlalchemy import case, func
 from sqlalchemy.orm import object_session
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES, is_bank_credit
-from app.services.payee import guesses
+from app.services.payee import guess_kind, guesses
 from app.services import people
 from app.services.people import open_person_for
-from app.services.spend import apply_period, ist_date, is_income, is_spend, merchant_is, spend_paise
+from app.services.set_aside import is_borrowed
+from app.services.spend import IST, apply_period, ist_date, is_income, is_spend, merchant_is, spend_paise
 
 router = APIRouter()
 
@@ -37,6 +38,8 @@ class TransactionResponse(BaseModel):
     currency: str
     merchant_raw: Optional[str]
     merchant_clean: Optional[str]
+    own_name: Optional[str] = None  # what the user called this one entry
+    own_kind: Optional[str] = None
     category: Optional[str]
     transacted_at_utc: datetime
     parsed_by_template_id: Optional[str]
@@ -56,6 +59,7 @@ class TransactionResponse(BaseModel):
     person_id: Optional[int] = None
     person_name: Optional[str] = None  # the chosen name, when the bank name is a known one
     person_kind: Optional[str] = None  # person | business
+    shown_kind: Optional[str] = None  # the same for the name on the row, which may be the entry's own
     kind_guessed: bool = False  # worked out from the name, not chosen by the user
     needs_review: bool = False
     location_lat: Optional[float] = None
@@ -68,6 +72,7 @@ class TransactionResponse(BaseModel):
     tags: List[str] = []
     tag_details: List[dict] = []
     suggested_category: Optional[str] = None
+    from_set_aside: bool = False  # paid out of a set-aside account, so not counted again
 
     @classmethod
     def from_orm_model(cls, t: Transaction) -> "TransactionResponse":
@@ -79,6 +84,7 @@ class TransactionResponse(BaseModel):
         session = object_session(t)
         if (session and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
                 and not is_bank_credit(raw_body_text, t.transaction_type) and counterparty and not is_self
+                and not t.own_name  # already said to be something else
                 # a category picked by hand has already answered the question
                 and t.review_source not in ("user", "user_dismissed_repayment")):
             settles, settles_confirmed = open_person_for(session, t, counterparty)
@@ -104,6 +110,8 @@ class TransactionResponse(BaseModel):
             currency=t.currency,
             merchant_raw=t.merchant_raw or counterparty,
             merchant_clean=t.merchant_clean or counterparty,
+            own_name=t.own_name,
+            own_kind=t.own_kind,
             category=t.category,
             transacted_at_utc=t.transacted_at_utc.replace(tzinfo=timezone.utc),
             parsed_by_template_id=t.parsed_by_template_id,
@@ -122,6 +130,7 @@ class TransactionResponse(BaseModel):
             person_id=person.id if person else None,
             person_name=person.name if person else None,
             person_kind=person.kind if person else guessed,
+            shown_kind=kind_shown(session, t, person.kind if person else guessed),
             kind_guessed=person.guessed if person else bool(guessed),
             needs_review=t.needs_review or is_repay_cand,
             location_lat=getattr(t, 'location_lat', None),
@@ -131,6 +140,7 @@ class TransactionResponse(BaseModel):
             raw_body=raw_body_text if raw_body_text else None,
             raw_sender=t.raw_message.sender if t.raw_message else None,
             notes=getattr(t, 'notes', None),
+            from_set_aside=bool(t.fund_id) and t.transaction_type == "debit" and not is_borrowed(t),
             tags=[tg.name for tg in t.tags] if getattr(t, 'tags', None) else [],
             tag_details=[{"id": tg.id, "name": tg.name, "color": tg.color, "icon": tg.icon} for tg in t.tags] if getattr(t, 'tags', None) else [],
         )
@@ -163,6 +173,44 @@ class SummaryStatsResponse(BaseModel):
     income_inr: float = 0.0
     movements: List[CategoryStat] = []
 
+def kind_shown(db: Session, txn: Transaction, payee_kind: Optional[str]) -> Optional[str]:
+    """
+    Person or business, for the name on the row. An entry's own name may be somebody else than
+    the bank's (Rapido, paid to its driver), so what is known of that name comes first.
+    """
+    if not txn.own_name or not db:
+        return payee_kind
+    if txn.own_kind:
+        return txn.own_kind
+    known = people.person_for_spelling(db, txn.own_name)
+    if known:
+        return known.kind
+    paid_on = {txn.card_type} if txn.transaction_type == "debit" else set()
+    # Only "business" is worth guessing here: any few words look like a person's name
+    return "business" if guess_kind(txn.own_name, paid_on, {txn.category}) == "business" else payee_kind
+
+
+def shown_name(db: Session, txn: Transaction) -> Optional[str]:
+    """The name on this entry's row; None when neither the bank nor the user gave one."""
+    if txn.own_name:
+        return txn.own_name
+    bank = (txn.merchant_clean or "").strip()
+    if bank.lower() in ("", "transaction"):
+        return None
+    return people.merchant_names(db).get(txn.merchant_clean, (bank, None))[0]
+
+
+def shown_as(db: Session, name: str):
+    """Everything whose row shows this name: typed for one entry, or any bank spelling it stands for."""
+    key = name.strip().lower()
+    names = people.merchant_names(db)
+    spellings = [bank for bank, (shown, _) in names.items() if shown.lower() == key]
+    renamed = [bank for bank, (shown, _) in names.items() if bank.strip().lower() == key and shown.lower() != key]
+    own, clean = func.trim(func.coalesce(Transaction.own_name, "")), func.coalesce(Transaction.merchant_clean, "")
+    return (func.lower(own) == key) | ((own == "") & (
+        clean.in_(spellings) | ((func.lower(func.trim(clean)) == key) & clean.notin_(renamed))))
+
+
 def filtered_transactions(
     db: Session,
     issuer: Optional[str] = None,
@@ -177,6 +225,7 @@ def filtered_transactions(
     kind: Optional[str] = None,
     payee: Optional[str] = None,
     merchant: Optional[str] = None,
+    named: Optional[str] = None,
 ):
     """The query behind both the transaction list and its totals, so the two cannot disagree."""
     from app.models.tag import Tag
@@ -195,6 +244,8 @@ def filtered_transactions(
             query = query.filter(
                 Transaction.transaction_type == ("debit" if kind == "spending" else "credit"),
                 func.coalesce(Transaction.category, "").notin_(MOVEMENT_TYPE_VALUES))
+            if kind == "spending":
+                query = query.filter(Transaction.fund_id.is_(None))
         else:
             query = query.filter(Transaction.category == kind)
     if tag:
@@ -207,6 +258,7 @@ def filtered_transactions(
         query = query.filter(
             # a person's chosen name finds entries under their bank name
             (func.lower(Transaction.merchant_clean).in_(people.spellings_matching(db, search))) |
+            (Transaction.own_name.ilike(s)) |
             (Transaction.merchant_raw.ilike(s)) |
             (Transaction.merchant_clean.ilike(s)) |
             (Transaction.issuer.ilike(s)) |
@@ -216,14 +268,19 @@ def filtered_transactions(
 
     if merchant:
         query = query.filter(merchant_is(merchant))
+    if named:
+        query = query.filter(shown_as(db, named))
 
     if payee:
         names = people.merchant_names(db)
-        if payee == "unmarked":
-            query = query.filter(func.coalesce(Transaction.merchant_clean, "").notin_(list(names)))
+        wanted = {"businesses": "business", "people": "person"}.get(payee)
+        if wanted:
+            by_bank = Transaction.merchant_clean.in_([m for m, (_, k) in names.items() if k == wanted])
         else:
-            wanted = "business" if payee == "businesses" else "person"
-            query = query.filter(Transaction.merchant_clean.in_([m for m, (_, k) in names.items() if k == wanted]))
+            by_bank = func.coalesce(Transaction.merchant_clean, "").notin_(list(names))
+        own_named = [t.id for t in db.query(Transaction).filter(Transaction.own_name.isnot(None))
+                     if kind_shown(db, t, names.get(t.merchant_clean, (None, None))[1]) == wanted]
+        query = query.filter((Transaction.own_name.is_(None) & by_bank) | Transaction.id.in_(own_named))
 
     return query
 
@@ -244,6 +301,7 @@ def list_transactions(
     kind: Optional[str] = Query(None, description="spending | income | a type such as Repayments"),
     payee: Optional[str] = Query(None, pattern="^(people|businesses|unmarked)$"),
     merchant: Optional[str] = Query(None, description="Exactly this merchant, as named on Trends"),
+    named: Optional[str] = Query(None, description="Everything shown under this name"),
     sort: str = Query("date", pattern="^(date|category|account|amount|name)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     db: Session = Depends(get_db)
@@ -252,13 +310,14 @@ def list_transactions(
     Lists parsed transactions with optional filtering and pagination.
     """
     query = filtered_transactions(db, issuer, card_last4, transaction_type, category, tag,
-                                  search, needs_review, start, end, kind, payee, merchant)
+                                  search, needs_review, start, end, kind, payee, merchant, named)
     # unnamed entries are shown as "Transaction", so they sort as that word
     shown = func.lower(func.coalesce(Transaction.merchant_clean, Transaction.merchant_raw, "Transaction"))
     if sort == "name":
         chosen = {bank: name.lower() for bank, (name, _) in people.merchant_names(db).items()}
         if chosen:
             shown = case(chosen, value=Transaction.merchant_clean, else_=shown)
+        shown = func.coalesce(func.lower(Transaction.own_name), shown)
     column = {
         "name": shown,
         "date": Transaction.transacted_at_utc,
@@ -286,12 +345,13 @@ def get_filtered_totals(
     kind: Optional[str] = Query(None),
     payee: Optional[str] = Query(None),
     merchant: Optional[str] = Query(None),
+    named: Optional[str] = Query(None),
     transaction_type: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     """Totals over everything the list filters match, not just the page on screen."""
     items = filtered_transactions(db, issuer=issuer, category=category, tag=tag,
-                                  search=search, start=start, end=end, kind=kind, payee=payee, merchant=merchant,
+                                  search=search, start=start, end=end, kind=kind, payee=payee, merchant=merchant, named=named,
                                   transaction_type=transaction_type).all()
     first = db.query(Transaction).filter(Transaction.status != "ignored") \
         .order_by(Transaction.transacted_at_utc.asc()).first()
@@ -303,12 +363,32 @@ def get_filtered_totals(
     }
 
 
+@router.get("/names")
+def list_own_names(db: Session = Depends(get_db)):
+    """Names to offer when naming one entry: those typed before, newest first, then businesses."""
+    typed = [n for n, _ in db.query(Transaction.own_name, func.max(Transaction.transacted_at_utc)).filter(
+        Transaction.own_name.isnot(None), Transaction.status != "ignored"
+    ).group_by(Transaction.own_name).order_by(func.max(Transaction.transacted_at_utc).desc())]
+    known = [n for n, in db.query(Person.name).filter(Person.kind == "business").order_by(Person.name)]
+    found = {}
+    for name in typed + known:
+        found.setdefault(name.lower(), name)
+    return list(found.values())
+
+
+@router.get("/names/category")
+def get_category_for_name(name: str = Query(..., max_length=80), db: Session = Depends(get_db)):
+    from app.categorizer.service import category_for_name
+    return {"category": category_for_name(db, name)}
+
+
 @router.get("/version")
 def get_ledger_version(db: Session = Depends(get_db)):
     """A value that changes whenever the ledger does, so an open dashboard can refresh."""
     rows = db.query(
         Transaction.id, Transaction.amount_paise, Transaction.category, Transaction.status,
-        Transaction.needs_review, Transaction.is_split, Transaction.notes
+        Transaction.needs_review, Transaction.is_split, Transaction.notes, Transaction.fund_id, Transaction.own_name,
+        Transaction.own_kind
     ).order_by(Transaction.id).all()
     return {"version": hashlib.sha256(repr([tuple(r) for r in rows]).encode()).hexdigest()[:16]}
 
@@ -431,7 +511,8 @@ def export_transactions_csv(
     writer.writerow([
         "Transaction ID", "Date (UTC)", "Merchant Clean", "Merchant Raw",
         "Category", "Issuer", "Card Type", "Card Last4",
-        "Transaction Type", "Amount (INR)", "Status"
+        "Transaction Type", "Amount (INR)", "Status", "From set-aside",
+        "Own Name", "Note"
     ])
 
     for t in items:
@@ -446,7 +527,10 @@ def export_transactions_csv(
             t.card_last4 or "",
             t.transaction_type,
             f"{(t.amount_paise / 100.0):.2f}",
-            t.status
+            t.status,
+            "yes" if t.fund_id and t.transaction_type == "debit" and not is_borrowed(t) else "",
+            _csv_text(t.own_name),
+            _csv_text(t.notes)
         ])
 
     output.seek(0)
@@ -473,6 +557,96 @@ def list_transactions_with_notes(
         Transaction.notes != ""
     ).order_by(Transaction.transacted_at_utc.desc()).limit(limit).all()
     return [TransactionResponse.from_orm_model(t) for t in txns]
+
+class DetailsRequest(BaseModel):
+    """What is left out stays as it is; an empty one is cleared."""
+    name: Optional[str] = None
+    note: Optional[str] = None
+    kind: Optional[Literal["person", "business"]] = None  # of this entry's own name
+
+@router.put("/{txn_id}/details", response_model=TransactionResponse)
+def update_details(txn_id: int, payload: DetailsRequest, db: Session = Depends(get_db)):
+    """A name and a note for this one entry. The bank's own name and message are kept."""
+    txn = db.query(Transaction).filter(Transaction.id == txn_id).first()
+    if not txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    name, note = " ".join((payload.name or "").split()), (payload.note or "").strip()
+    if len(name) > 80:
+        raise HTTPException(status_code=422, detail="Keep the name under 80 characters")
+    if len(note) > 500:
+        raise HTTPException(status_code=422, detail="Keep the note under 500 characters")
+    if "name" in payload.model_fields_set:
+        if (txn.own_name or "") != name:
+            txn.own_kind = None  # it was said of the other name
+        txn.own_name = name or None
+    if "note" in payload.model_fields_set:
+        txn.notes = note or None
+    if payload.kind and txn.own_name:
+        txn.own_kind = payload.kind
+    db.commit()
+    db.refresh(txn)
+    response = TransactionResponse.from_orm_model(txn)
+    if txn.needs_review:
+        from app.categorizer.service import suggested_category
+        response.suggested_category = suggested_category(db, txn)
+    return response
+
+class StandingRequest(BaseModel):
+    on: bool
+
+
+def _standing(txn_id: int, db: Session) -> Transaction:
+    txn = db.query(Transaction).filter(Transaction.id == txn_id).first()
+    if not txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    return txn
+
+
+@router.get("/{txn_id}/history")
+def get_history(txn_id: int, db: Session = Depends(get_db)):
+    """What went to and came from this name in the last 12 months, and the dates that covers."""
+    name = shown_name(db, _standing(txn_id, db))
+    if not name:
+        return {"name": None}
+    today = (datetime.utcnow() + IST).date()
+    start = today.replace(year=today.year - 1, day=min(today.day, 28 if today.month == 2 else 31)) + timedelta(days=1)
+    rows = filtered_transactions(db, start=start, end=today, named=name).with_entities(
+        Transaction.transaction_type, func.count(), func.sum(Transaction.amount_paise)
+    ).group_by(Transaction.transaction_type).all()
+    out = {"paid": [0, 0], "received": [0, 0]}
+    for kind, count, paise in rows:
+        side = out["paid" if kind == "debit" else "received"]
+        side[0], side[1] = side[0] + count, side[1] + paise
+    return {"name": name, "from": start.isoformat(), "to": today.isoformat(),
+            **{side: {"count": n, "amount_inr": paise / 100.0} for side, (n, paise) in out.items()}}
+
+
+@router.get("/{txn_id}/standing")
+def get_standing(txn_id: int, db: Session = Depends(get_db)):
+    """Whether this is a standing instruction told apart by amount, and what is remembered for it."""
+    from app.services import amount_rule
+    txn = _standing(txn_id, db)
+    if not amount_rule.fits(txn):
+        return {"fits": False}
+    rule = amount_rule.find(db, txn)
+    return {"fits": True, "bank_text": txn.merchant_raw, "others": len(amount_rule.alike(db, txn)),
+            "rule": {"name": rule.name, "category": rule.category} if rule else None}
+
+
+@router.put("/{txn_id}/standing")
+def set_standing(txn_id: int, payload: StandingRequest, db: Session = Depends(get_db)):
+    """Uses this entry's name and category for every payment of the same standing instruction, or stops."""
+    from app.services import amount_rule
+    txn = _standing(txn_id, db)
+    if not amount_rule.fits(txn):
+        raise HTTPException(status_code=422, detail="This is not a standing instruction")
+    if not payload.on:
+        amount_rule.forget(db, txn)
+        return {"changed": 0}
+    if not txn.own_name and (txn.category or "Uncategorized") == "Uncategorized":
+        raise HTTPException(status_code=422, detail="Give it a name or a category first")
+    return {"changed": amount_rule.remember(db, txn)}
+
 
 @router.put("/{txn_id}/notes", response_model=TransactionResponse)
 @router.post("/{txn_id}/notes", response_model=TransactionResponse)

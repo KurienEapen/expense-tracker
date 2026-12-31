@@ -23,6 +23,8 @@ CASH = "Cash Withdrawal"
 POT_CONTRIBUTION = "Shared Contribution"
 # Money paid out that comes back, not necessarily from the same person
 PASS_THROUGH = "Pass-through"
+# Moved to an account kept for one purpose: spending, though the money has not left yet
+SET_ASIDE = "Set aside"
 NON_SPEND_CATEGORIES = [SELF_TRANSFER, CARD_BILL, INVESTMENT, CASH, POT_CONTRIBUTION, PASS_THROUGH]
 
 _CASH = re.compile(r"CASH\s*WDL|ATM\s*WDL|\bcash\s+withdraw", re.I)
