@@ -174,8 +174,12 @@ def summary(db: Session, pot: PotAccount) -> dict:
                     # sent, and not seen arriving yet
                     + sum(t.amount_paise for t in given
                           if t.id not in arrived and t.transacted_at_utc > pot.balance_at_utc))
+    # Everything in the account is put aside, also from before the ledger began: with a real
+    # balance to go by, what is left is what the bank holds and what is still to be put back
+    left = total_in - used if expected is None else expected + to_put_back
     return {
-        "in_inr": total_in / 100.0, "used_inr": used / 100.0, "left_inr": (total_in - used) / 100.0,
+        "earlier_inr": (left + used - total_in) / 100.0,
+        "in_inr": total_in / 100.0, "used_inr": used / 100.0, "left_inr": left / 100.0,
         "to_put_back_inr": to_put_back / 100.0,
         "expected_inr": None if expected is None else expected / 100.0,
         "payouts": payouts[::-1],
