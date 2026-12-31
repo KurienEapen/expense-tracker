@@ -15,6 +15,8 @@ from app.services import people
 
 # The rupee sign is often misread as another symbol or letter, so any one is let through
 _AMOUNT = r"(?:Rs\.?|INR|[^\d\s\w.,:-]|[FRZT])?\s?(\d[\d,]*(?:\.\d{1,2})?)"
+# A figure in which a zero may have been read as the letter O: "160.0O"
+_FIGURE = re.compile(r"(?<![A-Za-z0-9])[FRZT]?\d[\dOo,]*(?:\.[\dOo]{1,2})?(?![A-Za-z0-9])")
 _ONLY_AMOUNT = re.compile(rf"^\s*{_AMOUNT}\s*$")
 # The space before the amount is sometimes lost along with the rupee sign
 _OWES = re.compile(rf"^(.{{1,60}}?)\s+owes?\s*{_AMOUNT}\s*$", re.I)
@@ -216,6 +218,7 @@ def _matching_payments(db: Session, total: float, day: Optional[date], title: Op
 
 def read(db: Session, lines: list, opened: Optional[Transaction] = None) -> Optional[dict]:
     """opened: the payment the user started from, so no other one is looked for."""
+    lines = [{**line, "text": _FIGURE.sub(lambda m: re.sub("[Oo]", "0", m[0]), line["text"])} for line in lines]
     rows = _rows(lines)
     found = _splitwise(rows) or _gpay(lines, rows) or _table(lines, rows)
     if not found:
