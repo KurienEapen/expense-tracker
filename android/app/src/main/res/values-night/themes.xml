@@ -12,6 +12,11 @@
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorSurfaceVariant">@color/surface_variant</item>
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorSurfaceContainer">@color/surface_container_highest</item>
+        <item name="colorSurfaceContainerHigh">@color/popup</item>
+        <item name="elevationOverlayEnabled">false</item>
+        <item name="textInputStyle">@style/Field</item>
+        <item name="materialAlertDialogTheme">@style/Dialog</item>
         <item name="colorOutline">@color/outline</item>
         <item name="colorOutlineVariant">@color/outline_variant</item>
         <item name="android:statusBarColor">@color/background</item>

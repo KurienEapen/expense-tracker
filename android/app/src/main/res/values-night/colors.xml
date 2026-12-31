@@ -22,4 +22,5 @@
     <color name="status_error_bg">#3A1D1A</color>
     <color name="quiet">#343632</color>
     <color name="choice_on">#24423A</color>
+    <color name="popup">#232422</color>
 </resources>
