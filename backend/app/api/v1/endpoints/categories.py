@@ -7,14 +7,16 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.transaction import Transaction
 from app.api.v1.endpoints.transactions import TransactionResponse
-from app.categorizer.catalog import MERCHANT_CATEGORY_CATALOG, all_categories
+from app.categorizer.catalog import all_categories
 from app.categorizer.types import type_options
+from app.services import category as categories
 from app.services.people import is_linked
 from app.services.spend import IST
 from app.categorizer.service import (
     learn_and_categorize,
     assign_category,
     same_merchant_entries,
+    remembered_category,
     suggested_category,
     categorize_all_transactions,
 )
@@ -43,6 +45,8 @@ class CustomCategoryResponse(BaseModel):
     id: int
     name: str
     created_at_utc: datetime
+    entries: int = 0
+    used: bool = False  # by entries, rules or a budget: deleting it asks where those go
 
     class Config:
         from_attributes = True
@@ -59,8 +63,7 @@ def get_category_catalog(db: Session = Depends(get_db)):
     Returns list of all available standard categories merged with user-defined custom categories.
     """
     standard_categories = all_categories()
-    custom = db.query(CustomCategory).order_by(CustomCategory.name.asc()).all()
-    custom_names = [c.name for c in custom]
+    custom_names = [c.name for c in categories.added(db)]
     
     merged = []
     for c in standard_categories:
@@ -78,7 +81,8 @@ def list_custom_categories(db: Session = Depends(get_db)):
     """
     Returns list of user-created custom categories.
     """
-    return db.query(CustomCategory).order_by(CustomCategory.name.asc()).all()
+    return [CustomCategoryResponse(id=c.id, name=c.name, created_at_utc=c.created_at_utc, **categories.uses(db, c.name))
+            for c in categories.added(db)]
 
 @router.post("", response_model=CustomCategoryResponse, status_code=status.HTTP_201_CREATED)
 def create_custom_category(
@@ -86,43 +90,21 @@ def create_custom_category(
     db: Session = Depends(get_db)
 ):
     """
-    Adds a new user-defined custom category via the website.
+    Adds a category of the user's own, from the website or the phone.
     """
-    name = payload.name.strip()
-    if not name or len(name) < 2 or len(name) > 64:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Category name must be between 2 and 64 characters"
-        )
-    
-    # Check if category already exists in standard catalog
-    for std_cat in MERCHANT_CATEGORY_CATALOG.keys():
-        if std_cat.lower() == name.lower():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Category '{std_cat}' already exists as a standard category"
-            )
-            
-    existing = db.query(CustomCategory).filter(CustomCategory.name.ilike(name)).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Category '{existing.name}' already exists"
-        )
-
-    cat = CustomCategory(name=name, created_at_utc=datetime.utcnow())
-    db.add(cat)
-    db.commit()
-    db.refresh(cat)
-    return cat
+    try:
+        return categories.add(db, payload.name)
+    except categories.CategoryError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(err))
 
 @router.delete("/custom/{category_id}")
 def delete_custom_category(
     category_id: int,
+    move_to: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     """
-    Deletes a user-created custom category.
+    Deletes a category the user added. One in use needs another to move everything to.
     """
     cat = db.query(CustomCategory).filter(CustomCategory.id == category_id).first()
     if not cat:
@@ -130,9 +112,12 @@ def delete_custom_category(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Custom category #{category_id} not found"
         )
-    db.delete(cat)
-    db.commit()
-    return {"status": "success", "message": f"Category '{cat.name}' removed"}
+    name = cat.name
+    try:
+        moved = categories.delete(db, cat, move_to)
+    except categories.CategoryError as err:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(err))
+    return {"status": "success", "message": f"Category '{name}' removed", "moved": moved}
 
 @router.get("/unreviewed", response_model=List[TransactionResponse])
 def get_unreviewed_transactions(
@@ -183,6 +168,7 @@ class AssignRequest(BaseModel):
     apply_to_others: bool = False
     other_ids: Optional[List[int]] = None  # only these, when the user picks some
     remember: bool = False
+    forget: bool = False  # stop remembering this name
 
 
 def _find(db: Session, txn_id: int) -> Transaction:
@@ -199,6 +185,7 @@ def count_same_merchant(txn_id: int, db: Session = Depends(get_db)):
     others = sorted(same_merchant_entries(db, txn), key=lambda t: t.transacted_at_utc, reverse=True)
     return {
         "count": len(others), "suggestion": suggested_category(db, txn),
+        "remembered": remembered_category(db, txn),
         "entries": [{
             "id": t.id, "date": (t.transacted_at_utc + IST).date().isoformat(),
             "amount_inr": t.amount_paise / 100.0, "transaction_type": t.transaction_type,
@@ -215,8 +202,13 @@ def assign(txn_id: int, payload: AssignRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail="Category is required")
     if is_linked(db, txn_id):
         raise HTTPException(status_code=409, detail="This repayment is linked to a person. Undo it on the Owed page first.")
-    changed = assign_category(db, _find(db, txn_id), payload.category,
-                              payload.apply_to_others, payload.remember, payload.other_ids)
+    txn = _find(db, txn_id)
+    # A typing mistake, or a list from before a category was deleted, must not make a stray one
+    category = payload.category if payload.category == txn.category else categories.known(db, payload.category)
+    if not category:
+        raise HTTPException(status_code=422, detail=f"There is no category called {payload.category.strip()}")
+    changed = assign_category(db, txn, category,
+                              payload.apply_to_others, payload.remember, payload.other_ids, payload.forget)
     return [TransactionResponse.from_orm_model(t) for t in changed]
 
 

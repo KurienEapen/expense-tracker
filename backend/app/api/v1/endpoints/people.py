@@ -111,7 +111,7 @@ def _bill_out(db: Session, txn: Transaction) -> dict:
     return {
         "txn_id": txn.id,
         "amount_inr": txn.amount_paise / 100.0,
-        "merchant": txn.merchant_clean or txn.merchant_raw or "Payment",
+        "merchant": txn.own_name or txn.merchant_clean or txn.merchant_raw or "Payment",
         "date": _day(txn.transacted_at_utc),
         "category": txn.category,
         "split_state": txn.split_state,

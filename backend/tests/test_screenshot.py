@@ -96,3 +96,40 @@ def test_two_payments_of_one_amount_are_left_to_the_user(db):
     db.commit()
     draft = screenshot.read(db, lines)
     assert draft["match"] is None and len(draft["matches"]) == 2
+
+
+def _paid(db, paise, merchant="Shop One"):
+    bill = Transaction(source="sms", issuer="HDFC", card_type="credit", transaction_type="debit", amount_paise=paise,
+                       merchant_clean=merchant, transacted_at_utc=datetime(2026, 12, 28, 10))
+    db.add(bill)
+    db.commit()
+    return bill
+
+
+def test_a_lost_space_does_not_lose_your_share(db):
+    bill = _paid(db, 90000)
+    draft = screenshot.read(db, column(
+        "Sample Diner", "900.00", "Added by you on 28 Dec 2026", "You paid900.00",
+        "You owe300.00", "sam owes 300.00", "Test A. owes T300.00"))
+    assert draft["payer_is_me"] is True and draft["my_share_inr"] == 300 and draft["match"]["txn_id"] == bill.id
+    assert [p["name"] for p in draft["people"]] == ["You", "sam", "Test A."] and draft["warnings"] == []
+
+
+def test_you_paid_is_the_user_even_with_no_share_of_yours(db):
+    draft = screenshot.read(db, column("You paid 900.00", "sam owes 900.00"))
+    assert draft["payer_is_me"] is True and draft["payer"] is None
+
+
+def test_a_bill_typed_without_its_paise_finds_the_payment(db, client):
+    bill = _paid(db, 90040)
+    lines = column("Sample Diner", "900.00", "Added by you on 28 Dec 2026", "You paid 900.00",
+                   "You owe 450.00", "sam owes 450.00")
+    draft = screenshot.read(db, lines)
+    assert draft["match"]["txn_id"] == bill.id and draft["my_share_inr"] == 450.4 and len(draft["warnings"]) == 1
+    saved = client.post(f"/api/v1/splits/{bill.id}", json={
+        "my_share_inr": 450.4, "people": [{"name": "sam", "amount_inr": 450}]})
+    assert saved.status_code == 200
+    _paid(db, 90060, "Shop Two")  # now it could be either
+    assert screenshot.read(db, lines)["match"] is None
+    exact = _paid(db, 90000, "Shop Three")
+    assert screenshot.read(db, lines)["match"]["txn_id"] == exact.id

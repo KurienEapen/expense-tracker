@@ -15,10 +15,16 @@ data class UnreviewedTransaction(
     @SerializedName("raw_sender") val rawSender: String?,
     @SerializedName("transaction_type") val transactionType: String? = null,
     @SerializedName("suggested_category") val suggestedCategory: String? = null,
-    @SerializedName("person_name") val personName: String? = null
+    @SerializedName("person_name") val personName: String? = null,
+    @SerializedName("own_name") val ownName: String? = null,
+    @SerializedName("notes") val note: String? = null
 ) {
     val displayMerchant: String
-        get() = personName?.ifBlank { null } ?: merchantClean?.ifBlank { null } ?: merchantRaw?.ifBlank { null } ?: "Unknown Merchant"
+        get() = ownName?.ifBlank { null } ?: bankName ?: "No name"
+
+    /** What the bank called them, or the name chosen for that; null when its message gave none. */
+    val bankName: String?
+        get() = personName?.ifBlank { null } ?: merchantClean?.ifBlank { null } ?: merchantRaw?.ifBlank { null }
 
     val displayMeta: String
         get() {

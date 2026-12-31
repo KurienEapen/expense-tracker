@@ -1,7 +1,7 @@
 import re
 from typing import Dict, List, Optional
 
-from app.categorizer.money_movement import NON_SPEND_CATEGORIES
+from app.categorizer.money_movement import NON_SPEND_CATEGORIES, SET_ASIDE
 from app.categorizer.types import INCOME_CATEGORIES
 
 # Curated catalog of Indian merchant keywords mapped to standard categories
@@ -49,6 +49,9 @@ MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
         "apollo", "1mg", "tata 1mg", "pharmeasy", "netmeds", "medplus",
         "practo", "pharmacy", "chemist", "hospital", "clinic", "diagnostics"
     ],
+    "Personal Care": [
+        "salon", "saloon", "barber", "barbers", "haircut", "hair", "hairdresser", "beauty parlour", "beauty parlor", "spa"
+    ],
     "Loans": [
         "loan", "emi", "repayment", "bajaj finance", "bajaj finserv",
         "hdbfs", "hdb financial", "tata capital", "muthoot", "manappuram",
@@ -60,6 +63,12 @@ MERCHANT_CATEGORY_CATALOG: Dict[str, List[str]] = {
         "piramal capital", "l&t finance", "hero fincorp", "creditvidya"
     ],
     "Gifts": ["gift", "gifts", "giftshop", "archies", "ferns n petals", "igp"],
+    "Software & Tools": [
+        "google cloud", "digitalocean", "github", "godaddy", "namecheap", "hostinger", "cloudflare"
+    ],
+    # Picked by hand; an empty list here would match every name
+    "Family Support": ["family support"],
+    "Donation": ["donation", "donations"],
     "Repayments": [
         "repayment", "settled", "paid you back", "repaid", "split settlement", "group settlement"
     ],
@@ -95,9 +104,13 @@ CATEGORY_ALIASES: Dict[str, str] = {
     "entertainment": "Entertainment & Subscriptions",
     "subscriptions": "Entertainment & Subscriptions",
     "entertainment & subscriptions": "Entertainment & Subscriptions",
+    "software": "Software & Tools",
+    "software and tools": "Software & Tools",
     "health": "Health & Medical",
     "medical": "Health & Medical",
     "health & medical": "Health & Medical",
+    "grooming": "Personal Care",
+    "haircut": "Personal Care",
     "loan": "Loans",
     "loans": "Loans",
     "loans & emi": "Loans",
@@ -132,7 +145,7 @@ def normalize_category_name(category: Optional[str]) -> str:
     return clean
 
 def all_categories() -> List[str]:
-    names = list(MERCHANT_CATEGORY_CATALOG.keys()) + INCOME_CATEGORIES + list(NON_SPEND_CATEGORIES)
+    names = list(MERCHANT_CATEGORY_CATALOG.keys()) + INCOME_CATEGORIES + list(NON_SPEND_CATEGORIES) + [SET_ASIDE]
     return list(dict.fromkeys(names))
 
 def match_catalog_category(merchant: Optional[str]) -> Optional[str]:

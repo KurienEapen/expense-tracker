@@ -1,5 +1,7 @@
 package com.expensetracker.companion
 
+import com.expensetracker.companion.data.Categories
+import com.expensetracker.companion.data.ReviewApi
 import com.expensetracker.companion.data.model.UnreviewedTransaction
 import com.expensetracker.companion.reminder.ReviewRules
 import com.expensetracker.companion.reminder.SplitMath
@@ -43,5 +45,33 @@ class ReviewRulesTest {
     fun titleGivesAmountAndCount() {
         assertEquals("₹907 to sort · 1 expense", ReviewRules.title(1, 907.0))
         assertEquals("₹2,430 to sort · 3 expenses", ReviewRules.title(3, 2430.0))
+    }
+
+    @Test
+    fun ownNameIsShownAndTheBankNameKept() {
+        val json = """{"id":1,"amount_inr":212.0,"merchant_clean":"Mr Sample Driver"}"""
+        val gson = com.google.gson.Gson()
+        val type = com.expensetracker.companion.data.model.UnreviewedTransaction::class.java
+        val plain = gson.fromJson(json, type)
+        assertEquals("Mr Sample Driver", plain.displayMerchant)
+        assertEquals("Rapido", plain.copy(ownName = "Rapido").displayMerchant)
+        assertEquals("Mr Sample Driver", plain.copy(ownName = "Rapido").bankName)
+        assertEquals("No name", plain.copy(merchantClean = null).displayMerchant)
+    }
+
+    @Test
+    fun aCategoryListOnlyCountsWhenItIsWhole() {
+        val list = Categories.parse("""{"paid":[{"value":"","label":"Spending"}],"spending":["Grocery","Pets"],"income":[]}""")
+        assertEquals(listOf("Grocery", "Pets"), list?.spending)
+        listOf(null, "", "{}", "<html>", """{"paid":[],"spending":["Pets"]}""", """{"spending":["Pets"]}""")
+            .forEach { assertEquals(null, Categories.parse(it)) }
+    }
+
+    @Test
+    fun theServersReasonIsShownOnlyWhenItGaveOneInWords() {
+        assertEquals("Grocery is already in the list", ReviewApi.refusal(400, """{"detail":"Grocery is already in the list"}"""))
+        assertEquals(null, ReviewApi.refusal(422, """{"detail":[{"msg":"field required"}]}"""))
+        assertEquals(null, ReviewApi.refusal(500, """{"detail":"boom"}"""))
+        assertEquals(null, ReviewApi.refusal(400, "<html>"))
     }
 }

@@ -264,7 +264,7 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 .input-control:focus { border-color: var(--accent-primary); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
 .filters #searchInput { flex: 2 1 220px; }
-.filters select { flex: 1 1 130px; width: auto; }
+.filters .picker-button { flex: 1 1 130px; width: auto; min-width: 0; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -285,6 +285,7 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 }
 .btn-icon { min-width: 26px; height: 24px; padding: 0 6px; }
 .btn-icon-only { width: 36px; height: 36px; }
+.chip .chip-delete { width: 28px; height: 28px; margin: -4px -8px -4px 4px; border: none; }
 .actions .btn-icon-only { border: none; }
 .btn-icon:hover, .btn-icon-only:hover { color: var(--text-primary); background: var(--bg-surface-hover); }
 .btn-icon-danger:hover { color: var(--accent-danger); }
@@ -304,7 +305,8 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 .date-chips .chip { white-space: nowrap; }
 .chip.selected, button.chip.selected:hover { background: var(--accent-primary); border-color: var(--accent-primary); color: var(--on-accent); }
 .date-pick { display: flex; flex-wrap: wrap; gap: 10px; }
-.date-pick label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; font-size: 12px; color: var(--text-secondary); }
+.date-pick .input-control { min-height: 44px; }
+.date-pick label, .date-pick .date-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; font-size: 12px; color: var(--text-secondary); }
 .tx-totals {
   display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 10px 0;
   border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);
@@ -351,7 +353,7 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 .trends [hidden] { display: none; }
 .trends .panel { min-width: 0; }
 .trend-toolbar { display: flex; align-items: center; gap: 8px; }
-.trend-toolbar select { width: auto; }
+.trend-toolbar .picker-button, .period-bar .picker-button { width: auto; min-width: 160px; }
 .trend-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .trend-tiles .metric-card { background: var(--bg-card); }
 .trend-sub { font-size: 12px; color: var(--text-secondary); }
@@ -557,7 +559,7 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
   /* One swipeable row, so the list stays near the top */
   .date-chips { gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .date-chips .chip { flex-shrink: 0; min-height: 40px; }
-  .date-pick label { flex-basis: 130px; }
+  .date-pick label, .date-pick .date-field { flex-basis: 130px; }
   .connection-bar { padding-left: 16px; padding-right: 12px; }
   /* The trip strip would push the first payment off the top half; the overview still has it */
   body[data-section="transactions"] .trip-banner { display: none !important; }
@@ -625,7 +627,41 @@ th[aria-sort] .sort-mark { opacity: 1; }
 .pot-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 10px 0; }
 .pot-form label { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 13px; }
 .pot-form .input-control { min-height: 40px; min-width: 220px; }
+.pot-form [hidden] { display: none; }
+#potList { margin-top: 14px; }
+.pot-card { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 14px 16px 6px; }
+.pot-card h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.pot-card > p { margin: 2px 0 6px; }
+.pot-card .list-row > span:last-child { flex: none; }
+.pot-card details .chip { margin-bottom: 10px; }
+.pot-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 12px 0 8px; }
+.pot-figures dt { color: var(--text-secondary); font-size: 13px; }
+.pot-figures dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pot-card summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent-primary); }
+.set-aside-note { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
 #editMerchantOptions.no-remember label:has(#editRemember) { display: none; }
+#editMessage { margin-top: 8px; }
+#editMessage summary { gap: 8px; }
+#editMessage summary::-webkit-details-marker { display: none; }
+#editMessage summary::after { content: "›"; font-size: 16px; line-height: 1; }
+#editMessage[open] summary::after { transform: rotate(90deg); }
+#editMessage summary:hover { border-color: var(--accent-primary); color: var(--accent-primary); }
+#editStandingNote, #nameEveryNote { font-size: 12px; margin-top: 2px; }
+#editStandingNote:not([hidden]), #nameEveryNote:not([hidden]) { display: block; }
+/* Looks like the plain name until pointed at */
+.name-edit { display: block; max-width: 100%; margin: -4px -8px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.name-edit:hover { background: var(--accent-soft); }
+.mobile-txn-merchant .name-edit { width: calc(100% + 16px); min-height: 44px; }
+.edit-card .input-control { width: 100%; margin-top: 4px; }
+.name-history { margin-top: 6px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+.name-sums { padding: 12px 14px; font-size: 13px; line-height: 1.9; }
+.name-history dl div { display: flex; justify-content: space-between; gap: 12px; }
+.name-history dd { font-variant-numeric: tabular-nums; }
+.name-history .muted { font-size: 12px; line-height: 1.5; margin-bottom: 4px; }
+.name-history button { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; padding: 0 14px; border: 0; border-top: 1px solid var(--border-subtle); background: none; color: var(--accent-primary); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.name-history button:hover { background: var(--bg-surface-hover); }
+.entry-note { font-size: 12px; font-weight: 400; color: var(--text-secondary); margin-top: 2px; overflow-wrap: anywhere; }
+#editRememberNote:not([hidden]) { display: block; }
 #editPassField { border: 0; padding: 0; margin: 0; }
 /* Other entries from the same name: one row each, the bank message on request */
 #editOthersRow { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0 12px; margin: 0; min-width: 0; }
@@ -651,17 +687,16 @@ button.split-note:hover { text-decoration: underline; }
 /* Transaction filters: search, account, type, category, then a narrow tag picker.
    min-width: 0 stops a long option name from forcing a picker onto its own row. */
 .filters #searchInput { flex: 1 1 100%; min-width: 0; }
-.filters #issuerFilter, .filters #kindFilter, .filters #categoryFilter { flex: 1 1 130px; min-width: 0; }
-.filters #tagFilter { flex: 0 0 100px; min-width: 0; }
+.filters #tagFilterButton { flex: 0 1 110px; }
 .filters .filter-on { border-color: var(--accent-primary); }
-.filters select:disabled { opacity: .5; }
+.picker-button:disabled { opacity: .5; cursor: default; }
 /* On its own line, so it never squeezes the pickers when it appears */
 #clearFilters { flex: 1 0 100%; text-align: right; background: none; border: 0; padding: 0 4px; min-height: 28px; cursor: pointer; }
 #clearFilters[hidden] { display: none; }
 /* Wide screens: the pickers sit in the row as if the panel and its labels were not there */
-#filterPanel, #filterPanel label { display: contents; }
-#filterPanel label[hidden] { display: none; }
-#filterPanel label > span, #filtersToggle, #filterNames { display: none; }
+#filterPanel, #filterPanel .filter-field { display: contents; }
+#filterPanel .filter-field[hidden] { display: none; }
+#filterPanel .filter-field > span, #filtersToggle, #filterNames { display: none; }
 /* Phone: search and one button, with the pickers behind it */
 @media (max-width: 768px) {
   .filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
@@ -669,10 +704,10 @@ button.split-note:hover { text-decoration: underline; }
   #filtersToggle[aria-expanded="true"] { background: var(--accent-soft); }
   #filterPanel { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 8px; padding-bottom: 4px; }
   #filterPanel[hidden] { display: none; }
-  #filterPanel label { display: block; min-width: 0; font-size: 12px; color: var(--text-secondary); }
-  #filterPanel label:last-child { grid-column: 1 / -1; }
-  #filterPanel label > span { display: block; margin-bottom: 4px; }
-  #filterPanel select { width: 100%; color: var(--text-primary); }
+  #filterPanel .filter-field { display: block; min-width: 0; font-size: 12px; color: var(--text-secondary); }
+  #filterPanel .filter-field:last-child { grid-column: 1 / -1; }
+  #filterPanel .filter-field > span { display: block; margin-bottom: 4px; }
+  #filterPanel .picker-button { width: 100%; color: var(--text-primary); }
   /* What is on, by name, while the pickers are out of sight */
   #filterPanel[hidden] ~ #filterNames { display: block; align-self: center; min-width: 0; overflow-wrap: anywhere; }
   #clearFilters { grid-column: 2; min-height: 44px; }
@@ -689,30 +724,37 @@ button.split-note:hover { text-decoration: underline; }
 .person-picker { position: relative; flex-shrink: 0; }
 .person-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; width: min(280px, 72vw); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--bg-app); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
 .person-panel[hidden] { display: none; }
-#editIsList { max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; }
 /* a short window grows so the panel isn't cut off */
-.edit-card:has(.person-panel:not([hidden])) { min-height: min(470px, calc(100vh - 32px)); }
 .person-choice { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; color: var(--text-primary); text-align: left; cursor: pointer; }
 .person-choice:hover, .person-choice:focus-visible { background: var(--accent-soft); }
 .person-choice.add { color: var(--accent-primary); }
-.filters #payeeFilter { flex: 1 1 110px; min-width: 0; }
 .name-actions { white-space: nowrap; }
 #tabPeople[aria-pressed="true"], #tabBusinesses[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
-#editIsMark { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
-#editIsMark .muted { flex: 1 0 100%; }
-#editIsMark .chip[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+#nameKindPanel { flex-flow: row wrap; align-items: center; }
+#nameKindPanel .muted { flex: 1 0 100%; }
+#nameKindPanel .chip[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
 .kind-icon { display: inline-flex; vertical-align: -2px; margin-right: 6px; color: var(--text-muted); }
 .kind-icon.business { color: var(--accent-primary); }
 .sort-button { white-space: nowrap; }
 .field-label { margin-bottom: 4px; }
 .picker-button { width: 100%; min-height: 44px; display: flex; justify-content: space-between; align-items: center; text-align: left; cursor: pointer; }
+.picker-button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-button::after { content: "▾"; color: var(--text-muted); margin-left: 8px; }
-.popup-shade { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); }
+body > .popup-shade { z-index: 120; }
+/* Unseen: it only catches a click beside the list. placeLists() puts the list under its box */
+.popup-shade { position: fixed; inset: 0; z-index: 20; }
 .popup-shade[hidden] { display: none; }
-.popup-box { width: min(380px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--bg-app); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.popup-box { position: absolute; display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; background: var(--bg-app); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
 .popup-head { display: flex; justify-content: space-between; align-items: center; }
 .popup-box .input-control { width: 100%; min-height: 40px; }
-.choice-list { max-height: min(360px, 50vh); overflow-y: auto; display: flex; flex-direction: column; }
+.choice-list { max-height: 320px; min-height: 44px; flex: 0 1 auto; overflow-y: auto; display: flex; flex-direction: column; }
+.choice-add:empty { display: none; }
+.choice-add { border-top: 1px solid var(--border-subtle); padding-top: 6px; }
+.choice-add .person-choice { width: 100%; }
+.choice-list .person-choice { flex-shrink: 0; padding: 6px 8px; }
+.choice-list .person-choice[aria-pressed="true"] { color: var(--accent-primary); }
+.choice-error { min-height: 18px; margin-top: 6px; font-size: 13px; color: var(--accent-danger); }
+@media (max-width: 768px) { .person-choice { min-height: 44px; } }
 .sort-row { display: flex; align-items: center; gap: 8px; }
 .sort-row .chip[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
 .head-action.marked { border-color: var(--accent-primary); }

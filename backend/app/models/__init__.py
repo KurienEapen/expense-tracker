@@ -4,6 +4,7 @@ from app.models.raw_message import RawMessage, Heartbeat
 from app.models.template import ParserTemplateModel
 from app.models.transaction import Transaction
 from app.models.merchant_rule import MerchantRule
+from app.models.amount_rule import AmountRule
 from app.models.ignore_rule import IgnoreRule
 from app.models.category_budget import CategoryBudget
 from app.models.custom_category import CustomCategory
@@ -30,6 +31,7 @@ __all__ = [
     "BalanceEntry",
     "MergeLog",
     "MerchantRule",
+    "AmountRule",
     "IgnoreRule",
     "CategoryBudget",
     "CustomCategory",

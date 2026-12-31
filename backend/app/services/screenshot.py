@@ -16,8 +16,9 @@ from app.services import people
 # The rupee sign is often misread as another symbol or letter, so any one is let through
 _AMOUNT = r"(?:Rs\.?|INR|[^\d\s\w.,:-]|[FRZT])?\s?(\d[\d,]*(?:\.\d{1,2})?)"
 _ONLY_AMOUNT = re.compile(rf"^\s*{_AMOUNT}\s*$")
-_OWES = re.compile(rf"^(.{{1,60}}?)\s+owes?\s+{_AMOUNT}\s*$", re.I)
-_PAID = re.compile(rf"^(.{{1,60}}?)\s+paid\s+{_AMOUNT}\s*$", re.I)
+# The space before the amount is sometimes lost along with the rupee sign
+_OWES = re.compile(rf"^(.{{1,60}}?)\s+owes?\s*{_AMOUNT}\s*$", re.I)
+_PAID = re.compile(rf"^(.{{1,60}}?)\s+paid\s*{_AMOUNT}\s*$", re.I)
 _TOTAL = re.compile(rf"\btotal\b\s*:?\s*{_AMOUNT}", re.I)
 _STATUS = re.compile(r"^(unpaid|paid|sent this request|request sent|declined)\b", re.I)
 
@@ -184,6 +185,9 @@ def payment_out(txn: Transaction) -> dict:
     }
 
 
+ROUNDED_PAISE = 100  # how far a typed-in total may be from the payment
+
+
 def _matching_payments(db: Session, total: float, day: Optional[date], title: Optional[str]) -> tuple:
     """
     (the one to fill in, every payment of that amount). Nothing is filled in when
@@ -191,12 +195,17 @@ def _matching_payments(db: Session, total: float, day: Optional[date], title: Op
     A dated screenshot is matched 4 days either side, an undated one 60 days back.
     """
     paise = int(round(total * 100))
-    query = db.query(Transaction).filter(
-        Transaction.transaction_type == "debit", Transaction.status != "ignored",
-        Transaction.card_type != "friend", Transaction.amount_paise == paise)
     around = datetime.combine(day, datetime.min.time()) if day else datetime.utcnow()
-    found = [t for t in query.all()
-             if abs(t.transacted_at_utc - around) <= timedelta(days=4 if day else 60)]
+
+    def within(slack: int) -> list:
+        query = db.query(Transaction).filter(
+            Transaction.transaction_type == "debit", Transaction.status != "ignored",
+            Transaction.card_type != "friend", Transaction.amount_paise.between(paise - slack, paise + slack))
+        return [t for t in query.all()
+                if abs(t.transacted_at_utc - around) <= timedelta(days=4 if day else 60)]
+
+    # People often type a bill in without its paise. Only a date makes a near amount safe to offer
+    found = within(0) or (within(ROUNDED_PAISE) if day else [])
     found.sort(key=lambda t: (bool(t.is_split), abs(t.transacted_at_utc - around)))
     words = set(people.norm(title or "").split())
     named = [t for t in found if words & set(people.norm(t.merchant_clean or "").split())]
@@ -211,13 +220,13 @@ def read(db: Session, lines: list) -> Optional[dict]:
         return None
     _repair(found)
 
-    has_you = any(people.norm(n) == "you" for n, _, _ in found["shares"])
+    has_you = any(people.norm(n) == "you" for n in [found["payer"] or "", *(n for n, _, _ in found["shares"])])
     firsts = {people.norm(n).split()[0] for n in _own_names() if people.norm(n)}
 
     def is_me(name: str) -> bool:
         # Where the app says "You", only that is the user: a friend may be spelt almost the same
         wanted = people.norm(name)
-        return wanted == "you" if has_you else wanted in firsts
+        return wanted == "you" or (not has_you and wanted in firsts)
 
     shares = []
     for name, amount, paid in found["shares"]:
@@ -244,6 +253,11 @@ def read(db: Session, lines: list) -> Optional[dict]:
     match, matches = None, []
     if payer_is_me is not False:
         match, matches = _matching_payments(db, found["total"], found["day"], found["title"])
+    extra = round(match.amount_paise / 100 - found["total"], 2) if match else 0
+    if extra and mine is not None and mine + extra >= 0:
+        mine = round(mine + extra, 2)
+        warnings.append(f"You paid \u20b9{match.amount_paise / 100:.2f}. The \u20b9{abs(extra):.2f} "
+                        f"{'more' if extra > 0 else 'less'} than the screenshot is in your share.")
     return {
         "app": found["app"], "title": found["title"], "total_inr": found["total"],
         "day": found["day"].isoformat() if found["day"] else None,

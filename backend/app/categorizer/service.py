@@ -7,15 +7,22 @@ from sqlalchemy.orm import Session
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.categorizer.engine import categorize_transaction
-from app.categorizer.money_movement import classify_movement, is_bank_credit
+from app.categorizer.money_movement import SET_ASIDE, classify_movement, is_bank_credit
 from app.categorizer.types import DIVIDENDS, MEAL_WALLET
 
 def apply_categorization_to_transaction(db: Session, txn: Transaction) -> bool:
     """
     Applies categorizer to a single transaction.
     """
-    if txn.review_source == "account_rule":
+    from app.services import amount_rule  # here, to avoid an import loop
+    if txn.review_source in ("account_rule", amount_rule.SOURCE):
         return True
+
+    standing = txn.review_source in (None, "auto") and amount_rule.find(db, txn)
+    if standing:
+        amount_rule.fill_in(standing, txn)
+        if txn.review_source == amount_rule.SOURCE:
+            return True
 
     if txn.review_source in (None, "auto"):
         learned = txn.merchant_clean and db.query(MerchantRule).filter(
@@ -63,7 +70,7 @@ def apply_categorization_to_transaction(db: Session, txn: Transaction) -> bool:
         txn.reviewed_at_utc = datetime.utcnow()
     return not res.needs_review
 
-from app.categorizer.catalog import normalize_category_name
+from app.categorizer.catalog import match_catalog_category, normalize_category_name
 
 def learn_and_categorize(
     db: Session,
@@ -158,7 +165,8 @@ def same_merchant_entries(db: Session, txn: Transaction) -> list:
 
 
 def assign_category(db: Session, txn: Transaction, category: str,
-                    apply_to_others: bool, remember: bool, other_ids: Optional[list] = None) -> list:
+                    apply_to_others: bool, remember: bool, other_ids: Optional[list] = None,
+                    forget: bool = False) -> list:
     """
     Sets the category picked by hand. Unlike learn_and_categorize, nothing else changes
     unless asked for. Returns every entry that changed.
@@ -182,6 +190,9 @@ def assign_category(db: Session, txn: Transaction, category: str,
             rule.category = category
         else:
             db.add(MerchantRule(pattern=name, category=category, is_user_defined=True, confidence=1.0))
+    elif forget:
+        # Unticked by the user, so it isn't learned again from this same answer either
+        db.query(MerchantRule).filter(MerchantRule.pattern == name).delete()
     elif category != "Uncategorized":
         db.flush()
         _learn_shop(db, txn, category)
@@ -201,7 +212,8 @@ def _learn_shop(db: Session, txn: Transaction, category: str) -> None:
     paid for different things. A card payment or a business word marks a shop.
     """
     name = (txn.merchant_clean or "").strip().lower()
-    if name in ("", "transaction") or txn.transaction_type != "debit" or _PERSON_TITLE.match(name):
+    # Named by hand, this one entry says nothing about the bank's name
+    if txn.own_name or name in ("", "transaction") or txn.transaction_type != "debit" or _PERSON_TITLE.match(name):
         return
     if txn.card_type not in ("credit", "prepaid", "debit") and not _SHOP_WORDS.search(name):
         return
@@ -209,7 +221,7 @@ def _learn_shop(db: Session, txn: Transaction, category: str) -> None:
     holder = person_for_spelling(db, name)
     if holder and holder.kind == "person" and not holder.guessed:
         return
-    picked = {row.category for row in same_merchant_entries(db, txn) if row.review_source == "user"}
+    picked = {row.category for row in same_merchant_entries(db, txn) if row.review_source == "user" and not row.own_name}
     if picked != {category}:
         return
     rule = db.query(MerchantRule).filter(MerchantRule.pattern == name).first()
@@ -219,18 +231,49 @@ def _learn_shop(db: Session, txn: Transaction, category: str) -> None:
         db.add(MerchantRule(pattern=name, category=category, is_user_defined=True, confidence=1.0))
 
 
+def remembered_category(db: Session, txn: Transaction) -> Optional[str]:
+    """The category future entries from this name are filed under, if one is remembered."""
+    name = (txn.merchant_clean or "").strip().lower()
+    rule = db.query(MerchantRule).filter(MerchantRule.pattern == name).first()
+    return rule.category if rule else None
+
+
+def category_for_name(db: Session, name: str, txn: Optional[Transaction] = None) -> Optional[str]:
+    """What a name typed for one entry usually is: as last time, else as the app knows that business."""
+    from app.services.people import business_category  # here, to avoid an import loop
+    wanted = " ".join(name.split()).lower()
+    if not wanted:
+        return None
+    last = db.query(Transaction).filter(
+        func.lower(Transaction.own_name) == wanted, Transaction.status != "ignored",
+        Transaction.transaction_type == (txn.transaction_type if txn else "debit"),
+        Transaction.id != (txn.id if txn else 0), Transaction.category.isnot(None),
+        Transaction.category.notin_(["Uncategorized", "Repayments", "Repayment"]),
+    ).order_by(Transaction.transacted_at_utc.desc()).first()
+    if last:
+        return last.category
+    if txn and txn.transaction_type != "debit":
+        return None
+    rule = db.query(MerchantRule).filter(MerchantRule.pattern == wanted).first()
+    return business_category(db, name) or (rule.category if rule else match_catalog_category(name))
+
+
 def suggested_category(db: Session, txn: Transaction) -> Optional[str]:
     """
     What was last picked by hand for this merchant. Offered, never applied: one person
     can be paid for different things, so only a remembered rule files them by itself.
     """
+    from app.services import set_aside  # here, to avoid an import loop
+    if txn.own_name:
+        return category_for_name(db, txn.own_name, txn)
     name = (txn.merchant_clean or "").strip().lower()
     if name in ("", "transaction"):
-        return None
+        return SET_ASIDE if set_aside.looks_regular(db, txn) else None
     last = db.query(Transaction).filter(
         func.lower(func.trim(Transaction.merchant_clean)) == name,
         Transaction.transaction_type == txn.transaction_type,
         Transaction.review_source == "user",
+        Transaction.own_name.is_(None),
         Transaction.status != "ignored",
         Transaction.id != txn.id,
         Transaction.category.notin_(["Uncategorized", "Repayments", "Repayment"]),

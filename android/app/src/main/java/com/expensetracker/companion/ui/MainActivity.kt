@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.expensetracker.companion.R
+import com.expensetracker.companion.data.Categories
 import com.expensetracker.companion.data.PreferencesManager
 import com.expensetracker.companion.data.local.AppDatabase
 import com.expensetracker.companion.databinding.ActivityMainBinding
@@ -116,6 +117,7 @@ class MainActivity : AppCompatActivity() {
         updatePermissionTiles()
         checkServerHealth()
         fetchUnreviewedCount()
+        lifecycleScope.launch { Categories.refresh(PreferencesManager(this@MainActivity)) }
     }
 
     private fun initViews() {

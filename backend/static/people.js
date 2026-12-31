@@ -81,6 +81,7 @@ async function loadPeople() {
 function openPeopleDialog(title, html) {
   document.getElementById('peopleDialogTitle').textContent = title;
   document.getElementById('peopleDialogBody').innerHTML = html;
+  dressSelects(document.getElementById('peopleDialogBody'));
   document.getElementById('peopleDialog').style.display = 'flex';
 }
 
@@ -329,19 +330,87 @@ async function loadPots() {
   document.getElementById('potAccount').innerHTML = '<option value="">Choose an account</option>' + data.accounts
     .filter(a => !taken.has(a.issuer + a.card_last4))
     .map(a => `<option value="${escapeHtml(a.issuer + '|' + a.card_last4)}">${escapeHtml(a.issuer)} ··${escapeHtml(a.card_last4)}</option>`).join('');
-  document.getElementById('potList').innerHTML = data.pots.map(p => `
-    <div class="list-row">
-      <span>${escapeHtml(p.issuer)} ··${escapeHtml(p.card_last4)} <span class="muted">your share counts as ${escapeHtml(p.category)} · ${p.changed} entries adjusted</span></span>
-      <button type="button" class="chip" onclick="removePot(${p.id})">Remove</button>
-    </div>`).join('');
+  document.getElementById('potList').innerHTML = data.pots.map(potHtml).join('');
+  showPotKind();
+}
+
+function togglePotAdd(open = document.getElementById('potAdd').hidden) {
+  document.getElementById('potAdd').hidden = !open;
+  const toggle = document.getElementById('potAddToggle');
+  toggle.textContent = open ? 'Close' : 'Add account';
+  toggle.setAttribute('aria-expanded', open);
+  if (open) document.getElementById('potAccount').focus();
+}
+
+// Every account gets the same box: what it is, its figures if it has any, and the rare controls folded away
+function potHtml(p) {
+  const aside = p.kind === 'set_aside';
+  const day = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+  const name = `${escapeHtml(p.issuer)} ··${escapeHtml(p.card_last4)}`;
+  const tracked = aside && p.expected_inr !== null;
+  const figure = (label, amount) => `<div><dt>${label}</dt><dd>${money(amount)}</dd></div>`;
+  return `
+    <section class="pot-card" aria-label="${name}">
+      <h3>${name}</h3>
+      <p class="muted">${aside ? `Set aside, ${money(p.monthly_inr)} a month` : `Shared payment, your share counts as ${escapeHtml(p.category)}`}</p>
+      ${aside ? `<dl class="pot-figures">
+        ${figure('Set aside', p.in_inr)}${figure('Used', p.used_inr)}${figure('Left', p.left_inr)}
+        ${p.to_put_back_inr ? figure('Still to put back', p.to_put_back_inr) : ''}
+        ${tracked ? figure('Should be in the bank', p.expected_inr) : ''}
+      </dl>` : ''}
+      ${aside && p.payouts.length ? `<details><summary>What it was used for (${p.payouts.length})</summary>
+        ${p.payouts.map(t => `<div class="list-row"><span>${escapeHtml(t.name)}<small class="muted"> ${day(t.date)} · ${escapeHtml(t.category)}</small></span><span>${money(t.amount_inr)}</span></div>`).join('')}
+      </details>` : ''}
+      <details><summary>Settings</summary>
+        ${aside ? `<p class="muted">${tracked ? `Bank balance worked out from ${money(p.balance_inr)} on ${day(p.balance_on)}. If the bank shows something else, an entry may be missing.`
+          : 'Optional: enter the bank balance to keep track of what should be there.'}</p>
+        <form class="pot-form" onsubmit="setPotBalance(event, ${p.id})">
+          <label>Bank balance (₹) <input name="amount" class="input-control" type="number" inputmode="decimal" min="0" step="0.01" required></label>
+          <label>On <input name="on" class="input-control" type="date" value="${istToday()}" max="${istToday()}" required></label>
+          <button type="submit" class="btn btn-primary">Save</button>
+          ${tracked ? `<button type="button" class="btn btn-secondary" onclick="savePotBalance(${p.id}, {})">Stop tracking</button>` : ''}
+        </form>` : ''}
+        <button type="button" class="chip" onclick="removePot(${p.id})">Remove this account</button>
+      </details>
+    </section>`;
+}
+
+function showPotKind() {
+  const aside = document.getElementById('potKind').value === 'set_aside';
+  document.getElementById('potCategoryField').hidden = aside;
+  document.getElementById('potMonthlyField').hidden = !aside;
+  document.getElementById('potMonthly').required = aside;
+  document.getElementById('potKindNote').textContent = aside
+    ? 'Your monthly transfer counts as Set aside. Other transfers between this account and your own are money borrowed or put back, and never count.'
+    : 'For example a loan EMI. Deposits from other people are not income.';
+}
+
+function setPotBalance(event, id) {
+  event.preventDefault();
+  const form = event.target;
+  savePotBalance(id, { balance_inr: Number(form.elements.amount.value), on: form.elements.on.value });
+}
+
+async function savePotBalance(id, body) {
+  try {
+    await api(`/pot-accounts/${id}/balance`, body, 'PUT');
+    showToast('Saved', 'success');
+    loadPots();
+  } catch (e) {
+    showToast(e.message, 'danger');
+  }
 }
 
 async function addPot(event) {
   event.preventDefault();
   const [issuer, card_last4] = document.getElementById('potAccount').value.split('|');
+  const kind = document.getElementById('potKind').value;
+  const extra = kind === 'set_aside' ? { monthly_inr: Number(document.getElementById('potMonthly').value) }
+    : { category: document.getElementById('potCategory').value };
   try {
-    const result = await api('/pot-accounts', { issuer, card_last4, category: document.getElementById('potCategory').value });
+    const result = await api('/pot-accounts', { issuer, card_last4, kind, ...extra });
     showToast(`Saved. ${result.changed} entries adjusted.`, 'success');
+    togglePotAdd(false);
     loadPots();
     loadSummaryStats();
   } catch (e) {

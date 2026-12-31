@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20261231_top5">
+  <link rel="stylesheet" href="/styles.css?v=20261231_all2">
   <script src="/config.js?v=20261231_top5"></script>
   <title>Passbook</title>
 </head>
@@ -233,16 +233,28 @@
               <input type="text" id="searchInput" class="input-control" aria-label="Search transactions" placeholder="Search merchant, issuer or notes..." oninput="debounceSearch()">
               <button type="button" id="filtersToggle" class="chip" aria-expanded="false" aria-controls="filterPanel" onclick="toggleFilters()">Filters</button>
               <div id="filterPanel" hidden>
-                <label id="merchantField" hidden><span>Merchant</span> <select id="merchantFilter" class="input-control" aria-label="Merchant" onchange="loadFullTransactions()">
+                <div class="filter-field" id="merchantField" hidden><span id="merchantFilterLabel">Merchant</span>
+                  <button type="button" id="merchantFilterButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="merchantFilterLabel merchantFilterButton" onclick="openChoices('merchantFilter', 'Merchant')"></button>
+                  <select id="merchantFilter" onchange="loadFullTransactions()" hidden>
                   <option value="">All merchants</option>
-                </select></label>
-                <label><span>Account</span> <select id="issuerFilter" class="input-control" aria-label="Account" onchange="loadFullTransactions()">
+                </select></div>
+                <div class="filter-field" id="namedField" hidden><span id="namedFilterLabel">Name</span>
+                  <button type="button" id="namedFilterButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="namedFilterLabel namedFilterButton" onclick="openChoices('namedFilter', 'Name')"></button>
+                  <select id="namedFilter" onchange="loadFullTransactions()" hidden>
+                  <option value="">All names</option>
+                </select></div>
+                <div class="filter-field"><span id="issuerFilterLabel">Account</span>
+                  <button type="button" id="issuerFilterButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="issuerFilterLabel issuerFilterButton" onclick="openChoices('issuerFilter', 'Account')"></button>
+                  <select id="issuerFilter" onchange="loadFullTransactions()" hidden>
                   <option value="">All accounts</option>
-                </select></label>
-                <label><span>Type</span> <select id="kindFilter" class="input-control" aria-label="Type" onchange="updateCategoryFilter().then(() => loadFullTransactions())">
+                </select></div>
+                <div class="filter-field"><span id="kindFilterLabel">Type</span>
+                  <button type="button" id="kindFilterButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="kindFilterLabel kindFilterButton" onclick="openChoices('kindFilter', 'Type')"></button>
+                  <select id="kindFilter" onchange="updateCategoryFilter().then(() => loadFullTransactions())" hidden>
                   <option value="">All types</option>
                   <option value="spending">Spending</option>
                   <option value="income">Income</option>
+                  <option value="Set aside">Set aside</option>
                   <option value="Repayments">Repayment</option>
                   <option value="Pass-through">Pass-through</option>
                   <option value="Shared Contribution">Shared contribution</option>
@@ -250,24 +262,32 @@
                   <option value="Card Bill Payment">Card bill payment</option>
                   <option value="Investment">Investment</option>
                   <option value="Cash Withdrawal">Cash withdrawal</option>
-                </select></label>
-                <label id="directionField" hidden><span>Money in or out</span> <select id="directionFilter" class="input-control" aria-label="Money in or out" onchange="loadFullTransactions()">
+                </select></div>
+                <div class="filter-field" id="directionField" hidden><span id="directionFilterLabel">Money in or out</span>
+                  <button type="button" id="directionFilterButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="directionFilterLabel directionFilterButton" onclick="openChoices('directionFilter', 'Money in or out')"></button>
+                  <select id="directionFilter" onchange="loadFullTransactions()" hidden>
                   <option value="">In and out</option>
                   <option value="debit">Money out</option>
                   <option value="credit">Money in</option>
-                </select></label>
-                <label><span>Category</span> <select id="categoryFilter" class="input-control" aria-label="Category" onchange="loadFullTransactions()">
+                </select></div>
+                <div class="filter-field"><span id="categoryFilterLabel">Category</span>
+                  <button type="button" id="categoryFilterButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="categoryFilterLabel categoryFilterButton" onclick="openChoices('categoryFilter', 'Category')"></button>
+                  <select id="categoryFilter" onchange="loadFullTransactions()" hidden>
                   <option value="">All categories</option>
-                </select></label>
-                <label><span>Paid to or from</span> <select id="payeeFilter" class="input-control" aria-label="Paid to or from" onchange="loadFullTransactions()">
+                </select></div>
+                <div class="filter-field"><span id="payeeFilterLabel">Paid to or from</span>
+                  <button type="button" id="payeeFilterButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="payeeFilterLabel payeeFilterButton" onclick="openChoices('payeeFilter', 'Paid to or from')"></button>
+                  <select id="payeeFilter" onchange="loadFullTransactions()" hidden>
                   <option value="">All payees</option>
                   <option value="people">People</option>
                   <option value="businesses">Businesses</option>
                   <option value="unmarked">Not marked</option>
-                </select></label>
-                <label><span>Tag</span> <select id="tagFilter" class="input-control" aria-label="Tag" onchange="loadFullTransactions()">
+                </select></div>
+                <div class="filter-field"><span id="tagFilterLabel">Tag</span>
+                  <button type="button" id="tagFilterButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="tagFilterLabel tagFilterButton" onclick="openChoices('tagFilter', 'Tag')"></button>
+                  <select id="tagFilter" onchange="loadFullTransactions()" hidden>
                   <option value="">All tags</option>
-                </select></label>
+                </select></div>
               </div>
               <span id="filterNames" class="muted"></span>
               <button type="button" id="clearFilters" class="link" onclick="clearFilters()" hidden>Clear filters</button>
@@ -286,7 +306,9 @@
             <button type="button" class="chip" data-range="custom" onclick="setDateRange('custom')">Pick dates</button>
           </div>
           <div class="date-pick" id="datePick" style="display:none;">
-            <label>Month <select id="txMonth" class="input-control" onchange="pickMonth()"></select></label>
+            <div class="date-field"><span id="txMonthLabel">Month</span>
+              <button type="button" id="txMonthButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="txMonthLabel txMonthButton" onclick="openChoices('txMonth', 'Month')"></button>
+              <select id="txMonth" onchange="pickMonth()" hidden></select></div>
             <label>Single date <input type="date" id="txDate" class="input-control" onchange="pickDate()"></label>
             <label>From <input type="date" id="txFrom" class="input-control" onchange="pickDates()"></label>
             <label>To <input type="date" id="txTo" class="input-control" onchange="pickDates()"></label>
@@ -368,7 +390,7 @@
 
             <!-- Set Budget Form -->
             <form onsubmit="handleSetBudget(event)" style="display:flex; gap:10px; flex-wrap:wrap; padding:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
-              <select id="budgetCategorySelect" class="input-control" style="flex:1; min-width:140px;" required>
+              <select id="budgetCategorySelect" aria-label="Category" class="input-control" style="flex:1; min-width:140px;" required>
                 <option value="">Select Category</option>
               </select>
               <input type="number" id="budgetLimitInput" class="input-control" placeholder="Monthly Limit (₹)" style="flex:1; min-width:120px;" required min="100" step="100">
@@ -390,7 +412,7 @@
             <!-- Create Rule Form -->
             <form onsubmit="handleCreateRule(event)" style="display:flex; flex-direction:column; gap:10px; padding:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
               <input type="text" id="rulePatternInput" class="input-control" placeholder="Exact name (e.g. Instamart)" required>
-              <select id="ruleCategorySelect" class="input-control" required>
+              <select id="ruleCategorySelect" aria-label="Category" class="input-control" required>
                 <option value="">Map To Category</option>
               </select>
               <button type="submit" class="btn btn-primary" style="width:100%;">Save rule</button>
@@ -403,15 +425,25 @@
           </div>
 
           <div class="panel" style="grid-column: 1 / -1;">
-            <div class="panel-header"><h2 class="panel-title">Shared payment accounts</h2></div>
-            <p class="muted">For an account that only collects money for one payment, such as a loan EMI several people pay into. Your transfer in counts as your spending, other deposits are not income, and the payment out is not counted twice.</p>
+            <div class="panel-header">
+              <h2 class="panel-title">Shared and set-aside accounts</h2>
+              <button type="button" class="chip" id="potAddToggle" aria-expanded="false" aria-controls="potAdd" onclick="togglePotAdd()">Add account</button>
+            </div>
+            <p class="muted">Money you move into these counts as spending once. What they pay out isn't counted again.</p>
+            <div id="potAdd" hidden>
             <form class="pot-form" onsubmit="addPot(event)">
               <label>Account <select id="potAccount" class="input-control" required></select></label>
-              <label>Count your share as <select id="potCategory" class="input-control">
+              <label>What it is for <select id="potKind" class="input-control" onchange="showPotKind()" aria-describedby="potKindNote">
+                <option value="shared">One payment several people pay into</option><option value="set_aside">Money I set aside for a purpose</option>
+              </select></label>
+              <label id="potCategoryField">Count your share as <select id="potCategory" class="input-control">
                 <option>Loans</option><option>Bills &amp; Utilities</option><option>Other</option>
               </select></label>
+              <label id="potMonthlyField" hidden>Set aside each month (₹) <input id="potMonthly" class="input-control" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
               <button type="submit" class="btn btn-primary">Add</button>
             </form>
+            <p id="potKindNote" class="muted"></p>
+            </div>
             <div id="potList" class="stack"><div class="muted" data-loader="loadPots">Loading…</div></div>
           </div>
 
@@ -420,13 +452,13 @@
             <div class="panel-header" style="display:flex; justify-content:space-between; align-items:center;">
               <div>
                 <h2 class="panel-title">Categories</h2>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Manage standard categories and add custom categories for transactions, budgets, and rules.</div>
+                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">The built-in ones are fixed. You can delete the ones you add. The phone app uses the same list.</div>
               </div>
             </div>
 
             <!-- Create Category Form -->
             <form onsubmit="handleCreateCategory(event)" style="display:flex; gap:10px; flex-wrap:wrap; padding:12px; background:var(--bg-app); border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
-              <input type="text" id="newCategoryInput" class="input-control" placeholder="New Category Name (e.g. Pets, Donations, Subscriptions)" style="flex:1; min-width:220px;" required maxlength="64">
+              <input type="text" id="newCategoryInput" class="input-control" aria-label="Name of the new category" placeholder="New category, for example Pets" style="flex:1; min-width:220px;" required maxlength="40">
               <button type="submit" class="btn btn-primary" style="height:44px; display:inline-flex; align-items:center; gap:6px;">
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4"/></svg>
                 Add Category
@@ -820,26 +852,15 @@
   <!-- Developer Notes / Feedback Modal (Debug Mode) -->
   <div id="editDialog" class="modal-backdrop" style="display:none;" onclick="if (event.target === this) closeEditDialog()">
     <form class="modal-dialog-card edit-card" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="editTitle" onsubmit="saveEdit(event)">
-      <div class="edit-head">
-        <div>
-          <h2 id="editTitle" class="panel-title"></h2>
-          <p id="editSub" class="muted"></p>
-        </div>
-        <div class="person-picker">
-          <button type="button" id="editIsToggle" class="chip head-action" aria-haspopup="dialog" aria-expanded="false" aria-controls="editIsPanel" onclick="togglePersonPanel()" hidden>
-            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M19 8v6M22 11h-6"/></svg>
-            <span id="editIsToggleText"></span>
-          </button>
-          <div id="editIsPanel" class="person-panel" role="dialog" aria-labelledby="editIsTitle" hidden>
-            <div id="editIsMark"></div>
-            <div id="editIsTitle" class="muted">Show "<span id="editIsName"></span>" as</div>
-            <input id="editIsSearch" class="input-control" type="search" autocomplete="off" placeholder="Search or type a new name" aria-label="Search names" oninput="showPeopleChoices()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); document.querySelector('#editIsList button')?.click(); }">
-            <div id="editIsList"></div>
-          </div>
-        </div>
+      <div>
+        <h2 id="editTitle" class="panel-title"></h2>
+        <p id="editSub" class="muted"></p>
       </div>
-      <label for="editType">Type</label>
-      <select id="editType" class="input-control" onchange="showEditCategory()"></select>
+      <div class="person-picker">
+        <div id="editTypeLabel" class="field-label">Type</div>
+        <button type="button" id="editTypeButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="editTypeLabel editTypeButton" onclick="openChoices('editType', 'Type')"></button>
+        <select id="editType" onchange="showEditCategory()" hidden></select>
+      </div>
       <div id="editPersonField" hidden>
         <div id="editPersonLabel" class="field-label">With whom</div>
         <div class="person-picker repay-picker">
@@ -862,20 +883,53 @@
         <legend>Which payment is this returning?</legend>
         <div id="editPassList"></div>
       </fieldset>
-      <div id="editCategoryField">
-        <label for="editCategory">Category</label>
-        <select id="editCategory" class="input-control"></select>
+      <div id="editCategoryField" class="person-picker">
+        <div id="editCategoryLabel" class="field-label">Category</div>
+        <button type="button" id="editCategoryButton" class="input-control picker-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="editCategoryLabel editCategoryButton" onclick="openChoices('editCategory', 'Category', !editing.credit)"></button>
+        <select id="editCategory" onchange="showRemembered(); showStanding()" hidden></select>
       </div>
       <div id="editMerchantOptions">
         <fieldset id="editOthersRow" hidden>
           <label class="edit-check others-all"><input type="checkbox" id="editOthers" onchange="pickAllOthers(this.checked)"> <span id="editOthersText"></span></label>
           <div id="editOthersList"></div>
         </fieldset>
-        <label class="edit-check"><input type="checkbox" id="editRemember"> <span id="editRememberText"></span></label>
+        <label class="edit-check"><input type="checkbox" id="editRemember" onchange="rememberTouched()"> <span><span id="editRememberText"></span><small id="editRememberNote" class="muted" hidden></small></span></label>
       </div>
+      <label class="edit-check" id="editStandingRow" hidden><input type="checkbox" id="editStanding" onchange="editing.standingTouched = true"> <span><span id="editStandingText"></span><small id="editStandingNote" class="muted" hidden></small></span></label>
+      <details id="editMessage" hidden><summary class="chip">Bank message</summary><p id="editMessageText" class="review-raw"></p></details>
       <div class="edit-actions">
         <button type="button" class="btn btn-secondary" onclick="closeEditDialog()">Cancel</button>
         <button type="submit" class="btn btn-primary" id="editSave">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="nameDialog" class="modal-backdrop" style="display:none;" onclick="if (event.target === this) closeEntryName()">
+    <form class="modal-dialog-card edit-card" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="nameTitle" onsubmit="saveEntryName(event)">
+      <div class="edit-head">
+        <div>
+          <h2 id="nameTitle" class="panel-title"></h2>
+          <p id="nameSub" class="muted"></p>
+        </div>
+        <div class="person-picker">
+          <button type="button" id="nameKindToggle" class="chip head-action" aria-haspopup="dialog" aria-expanded="false" aria-controls="nameKindPanel" onclick="toggleKindPanel()" hidden></button>
+          <div id="nameKindPanel" class="person-panel" role="dialog" aria-label="Person or business" hidden></div>
+        </div>
+      </div>
+      <div>
+        <label for="nameInput">Name</label>
+        <input id="nameInput" class="input-control" list="ownNames" maxlength="80" autocomplete="off" oninput="showNameChoices()">
+        <datalist id="ownNames"></datalist>
+      </div>
+      <div>
+        <label for="nameNote">Note</label>
+        <input id="nameNote" class="input-control" maxlength="500" autocomplete="off" placeholder="Optional">
+      </div>
+      <div id="nameHistory" class="name-history" hidden></div>
+      <label class="edit-check" id="nameEveryRow" hidden><input type="checkbox" id="nameEvery" onchange="naming.touched = true"> <span><span id="nameEveryText"></span><small id="nameEveryNote" class="muted" hidden></small></span></label>
+      <div class="edit-actions">
+        <button type="button" class="btn btn-secondary" onclick="closeEntryName()">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="nameSave">Save</button>
       </div>
     </form>
   </div>
@@ -929,8 +983,8 @@
 
   <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261231_top5"></script>
-  <script src="/people.js?v=20261231_top5"></script>
+  <script src="/app.js?v=20261231_all"></script>
+  <script src="/people.js?v=20261231_all"></script>
   <script src="/import.js?v=20261231_top5"></script>
 </body>
 </html>

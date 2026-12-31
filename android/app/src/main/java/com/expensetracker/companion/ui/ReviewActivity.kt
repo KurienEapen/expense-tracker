@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -15,10 +17,13 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.expensetracker.companion.data.Categories
 import com.expensetracker.companion.data.PreferencesManager
+import com.expensetracker.companion.data.RefusedException
 import com.expensetracker.companion.data.ReviewApi
 import com.expensetracker.companion.data.SplitApi
 import com.expensetracker.companion.data.model.UnreviewedTransaction
 import com.expensetracker.companion.databinding.ActivityReviewBinding
+import com.expensetracker.companion.databinding.DialogCategoryBinding
+import com.expensetracker.companion.databinding.DialogDetailsBinding
 import com.expensetracker.companion.databinding.ItemReviewBinding
 import com.expensetracker.companion.reminder.Reminder
 import com.expensetracker.companion.reminder.ReviewRules
@@ -55,7 +60,6 @@ class ReviewActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = adapter
-        lifecycleScope.launch { Categories.refresh(PreferencesManager(this@ReviewActivity)) }
         binding.btnRetry.setOnClickListener { load() }
         binding.btnScreenshot.setOnClickListener {
             startActivity(Intent(this, SplitActivity::class.java).putExtra(SplitActivity.EXTRA_PICK, true))
@@ -72,6 +76,7 @@ class ReviewActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        lifecycleScope.launch { Categories.refresh(PreferencesManager(this@ReviewActivity)) }
         load()
         loadSplits()
     }
@@ -151,24 +156,58 @@ class ReviewActivity : AppCompatActivity() {
                 Snackbar.make(binding.root, done, Snackbar.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 render()
-                Snackbar.make(binding.root, "Not saved: server unreachable", Snackbar.LENGTH_LONG).show()
+                Snackbar.make(binding.root, "Not saved: ${reason(e)}", Snackbar.LENGTH_LONG).show()
+                // The list here may be older than the server's
+                if (e is RefusedException) Categories.refresh(PreferencesManager(this@ReviewActivity))
             }
         }
     }
+
+    private fun reason(e: Exception) = (e as? RefusedException)?.message ?: "server unreachable"
 
     /** The other spending categories, then the kinds of payment that are not spending. */
     private fun showMore(txn: UnreviewedTransaction, choose: (String) -> Unit) {
         val categories = Categories.current
         val common = COMMON.map { it.first }
         val options = categories.spending.filterNot { it in common }.map { it to it } +
-            categories.paidTypes.map { it.value to "${it.label} (not spending)" }
+            categories.paidTypes.map { it.value to "${it.label} (not spending)" } + (NEW_CATEGORY to "New category…")
         MaterialAlertDialogBuilder(this)
             .setTitle("Category or type")
             .setItems(options.map { it.second }.toTypedArray()) { _, which ->
                 val value = options[which].first
-                if (value == Categories.REPAYMENT) askWho(txn, choose) else choose(value)
+                when (value) {
+                    Categories.REPAYMENT -> askWho(txn, choose)
+                    NEW_CATEGORY -> askNewCategory(choose)
+                    else -> choose(value)
+                }
             }
             .show()
+    }
+
+    /** Added on the server first, so the website has it too; then this entry is filed under it. */
+    private fun askNewCategory(choose: (String) -> Unit) {
+        val form = DialogCategoryBinding.inflate(layoutInflater)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("New category")
+            .setView(form.root)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add and use", null)
+            .show()
+        val add = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        add.setOnClickListener {
+            add.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val name = api.addCategory(form.etCategory.text.toString().trim())
+                    Categories.refresh(PreferencesManager(this@ReviewActivity))
+                    dialog.dismiss()
+                    choose(name)
+                } catch (e: Exception) {
+                    add.isEnabled = true
+                    form.categoryBox.error = "Not added: ${reason(e)}"
+                }
+            }
+        }
     }
 
     /** Naming the person keeps their balance right. */
@@ -184,6 +223,42 @@ class ReviewActivity : AppCompatActivity() {
                     else send("Repayment recorded", txn.id) { splits.repaid(people[which - 1].first, txn.id) }
                 }
                 .show()
+        }
+    }
+
+    /** For a bank message that names nobody, or names a driver when it was a Rapido ride. */
+    private fun askDetails(txn: UnreviewedTransaction) {
+        val form = DialogDetailsBinding.inflate(layoutInflater)
+        form.etName.setText(txn.ownName.orEmpty(), false)
+        form.etNote.setText(txn.note.orEmpty())
+        form.tvHint.text = txn.bankName?.let { "Only this entry changes. Other payments to $it keep their name." }
+            ?: "The bank message gave no name."
+        lifecycleScope.launch {
+            val names = runCatching { api.names() }.getOrDefault(emptyList())
+            form.etName.setAdapter(ArrayAdapter(this@ReviewActivity, android.R.layout.simple_list_item_1, names))
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("${ReviewRules.rupees(txn.amountInr)} · name and note")
+            .setView(form.root)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .show()
+        // Stays open, with what was typed, until the server has it
+        val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        save.setOnClickListener {
+            save.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val saved = api.details(txn.id, form.etName.text.toString().trim(), form.etNote.text.toString().trim())
+                    today = today.map { if (it.id == saved.id) saved else it }
+                    older = older.map { if (it.id == saved.id) saved else it }
+                    render()
+                    dialog.dismiss()
+                } catch (e: Exception) {
+                    save.isEnabled = true
+                    form.tvHint.text = "Not saved: ${reason(e)}"
+                }
+            }
         }
     }
 
@@ -214,15 +289,17 @@ class ReviewActivity : AppCompatActivity() {
     private inner class Holder(val item: ItemReviewBinding) : RecyclerView.ViewHolder(item.root) {
         fun bind(txn: UnreviewedTransaction) {
             item.tvMerchant.text = txn.displayMerchant
+            item.tvMerchant.setOnClickListener { askDetails(txn) }
             item.tvAmount.text = ReviewRules.rupees(txn.amountInr)
             val time = ReviewRules.epochMs(txn.transactedAtUtc).takeIf { it > 0 }?.let {
                 TIME.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
             }
-            item.tvMeta.text = listOfNotNull(time, txn.issuer).joinToString(" · ")
+            item.tvMeta.text = listOfNotNull(
+                txn.bankName.takeIf { !txn.ownName.isNullOrBlank() }, time, txn.issuer, txn.note?.ifBlank { null }).joinToString(" · ")
 
             // A view reused from another entry must not carry its tick over
             item.cbRemember.isChecked = false
-            val named = !txn.merchantClean.isNullOrBlank() && !txn.merchantClean.equals("transaction", true)
+            val named = txn.ownName.isNullOrBlank() && !txn.merchantClean.isNullOrBlank() && !txn.merchantClean.equals("transaction", true)
             item.cbRemember.visibility = if (named) View.VISIBLE else View.GONE
             item.cbRemember.text = "Always use this for ${txn.merchantClean}"
 
@@ -233,7 +310,7 @@ class ReviewActivity : AppCompatActivity() {
 
             val suggestion = txn.suggestedCategory
             item.btnSuggest.visibility = if (suggestion == null) View.GONE else View.VISIBLE
-            item.btnSuggest.text = "$suggestion, like last time"
+            item.btnSuggest.text = if (txn.ownName.isNullOrBlank()) "$suggestion, like last time" else suggestion
             item.btnSuggest.setOnClickListener { suggestion?.let(choose) }
 
             item.chips.removeAllViews()
@@ -252,6 +329,7 @@ class ReviewActivity : AppCompatActivity() {
                     })
                 }
             }
+            item.btnDetails.setOnClickListener { askDetails(txn) }
             item.btnNotExpense.setOnClickListener { confirmNotExpense(txn) }
         }
     }
@@ -259,6 +337,7 @@ class ReviewActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_SINCE_MS = "since_ms"
         private const val MORE_LABEL = "More…"
+        private const val NEW_CATEGORY = "+new"
         private val COMMON = listOf(
             "Food & Dining" to "Food", "Grocery" to "Grocery", "Shopping & E-Commerce" to "Shopping",
             "Travel & Commute" to "Travel", "Fuel" to "Fuel")
