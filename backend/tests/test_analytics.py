@@ -93,3 +93,44 @@ def test_spending_breakdown_counts_only_spending_and_compares_months(client, db:
     assert (food["current"], food["previous"]) == (400.0, 1000.0)
     assert data["category_change"][-1]["category"] == "Uncategorized"
     assert data["merchants"][0]["name"] == "No merchant name"
+
+
+def test_not_counted_as_spending_rows_match_their_lists(client, db: Session):
+    def entry(paise, kind):
+        return Transaction(
+            source="sms_ingest", issuer="HDFC", card_type="credit_card", transaction_type=kind,
+            amount_paise=paise, currency="INR", merchant_clean="Card", category="Card Bill Payment",
+            transacted_at_utc=datetime(2025, 4, 5, 6, 0, 0), status="parsed")
+
+    db.add_all([entry(1000, "debit"), entry(2000, "debit"), entry(3000, "credit")])
+    db.commit()
+
+    dates = {"from": "2025-04-01", "to": "2025-04-30"}
+    row = client.get("/api/v1/transactions/summary", params=dates).json()["movements"][0]
+    params = {**dates, "kind": row["category"], "transaction_type": "debit"}
+    assert client.get("/api/v1/transactions/totals", params=params).json()["count"] == row["count"] == 2
+    listed = client.get("/api/v1/transactions", params=params).json()
+    assert sum(t["amount_inr"] for t in listed) == row["amount_inr"] == 30.0
+
+
+def test_each_top_merchant_opens_exactly_its_own_entries(client, db: Session):
+    def debit(paise, clean, raw=None, notes=None):
+        return Transaction(
+            source="sms_ingest", issuer="HDFC", card_type="credit_card", transaction_type="debit",
+            amount_paise=paise, currency="INR", merchant_raw=raw, merchant_clean=clean, notes=notes,
+            category="Food & Dining", transacted_at_utc=datetime(2025, 4, 5, 6, 0, 0), status="parsed")
+
+    db.add_all([
+        debit(1000, "Swiggy"), debit(2000, " swiggy "), debit(4000, "Swiggy Instamart"),
+        debit(8000, "Cafe", notes="not Swiggy"), debit(16000, "Transaction", raw="BIL*NEFT*X"),
+        debit(32000, "Transaction"), debit(64000, None),
+    ])
+    db.commit()
+
+    merchants = client.get("/api/v1/analytics/spending?month=2025-04").json()["merchants"]
+    assert len(merchants) == 5
+    for m in merchants:
+        params = {"merchant": m["name"], "kind": "spending", "from": "2025-04-01", "to": "2025-04-30"}
+        totals = client.get("/api/v1/transactions/totals", params=params).json()
+        assert (totals["count"], totals["spent_inr"]) == (m["count"], m["amount"])
+        assert len(client.get("/api/v1/transactions", params=params).json()) == m["count"]
