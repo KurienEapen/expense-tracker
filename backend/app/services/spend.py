@@ -1,5 +1,5 @@
 """One definition of "spending" and of a period, shared by every total on the dashboard."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Optional, Tuple
 
 from sqlalchemy import case, func
@@ -11,6 +11,21 @@ IST = timedelta(hours=5, minutes=30)
 
 def ist_date(t: Transaction) -> date:
     return (t.transacted_at_utc + IST).date()
+
+NO_TIME = time(12)  # what a day with no clock time is stored as
+
+
+def day_at(day: Optional[date] = None, clock: Optional[time] = None) -> datetime:
+    """UTC moment for a day in India, today if not given. Without a clock time it is stored as NO_TIME."""
+    day = day or (datetime.utcnow() + IST).date()
+    if clock == NO_TIME:
+        clock = time(12, 0, 1)  # said to be noon, which is not the same as not said
+    return datetime.combine(day, clock or NO_TIME) - IST
+
+
+def has_time(moment: datetime) -> bool:
+    return (moment + IST).time() != NO_TIME
+
 
 def period_bounds(start: Optional[date], end: Optional[date]) -> Tuple[Optional[datetime], Optional[datetime]]:
     """UTC [from, until) covering the IST calendar days start..end inclusive."""

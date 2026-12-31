@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES
 from app.services.payee import guesses
+from app.services.spend import day_at
 from app.models.people import BalanceEntry, MergeLog, Person, PersonAlias
 from app.models.transaction import Transaction
 
@@ -321,7 +322,7 @@ def settle_rest(db: Session, person: Person) -> None:
         return
     txn_id = None
     if owed > 0:
-        txn_id = _manual_spend(db, owed, f"Written off: {person.name}", "Other", datetime.utcnow()).id
+        txn_id = _manual_spend(db, owed, f"Written off: {person.name}", "Other", day_at()).id
     person.entries.append(BalanceEntry(kind="settle", amount_paise=-owed, txn_id=txn_id))
 
 

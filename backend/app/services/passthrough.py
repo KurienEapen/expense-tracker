@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.categorizer.money_movement import PASS_THROUGH
 from app.models.passthrough import PassItem, PassReturn
 from app.models.transaction import Transaction
+from app.services.spend import day_at
 
 
 class PassError(ValueError):
@@ -88,7 +89,7 @@ def write_off(db: Session, item: PassItem, category: str) -> None:
         db.add(Transaction(
             source="manual", issuer="No bank message", card_type="friend", transaction_type="debit",
             amount_paise=owed, currency="INR", merchant_raw=item.note, merchant_clean=item.note,
-            category=category, review_source="user", transacted_at_utc=datetime.utcnow(),
+            category=category, review_source="user", transacted_at_utc=day_at(),
             status="settled", split_state="just_me"))
     item.closed_at_utc = datetime.utcnow()
     db.commit()

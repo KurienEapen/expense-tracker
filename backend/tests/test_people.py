@@ -249,3 +249,25 @@ def test_a_paid_share_prefers_the_receipt_with_the_full_name(client, db):
         "my_share_inr": 500, "people": [{"name": "Priya Sample", "amount_inr": 500, "paid": True}]})
     entries = _people(client)["people"][0]["entries"]
     assert [e["txn_id"] for e in entries if e["kind"] == "payment"] == [hers.id]
+
+
+def test_a_time_is_shown_only_when_it_is_known(client, db):
+    from app.services.spend import IST
+
+    def paid(**extra):
+        bill = client.post("/api/v1/splits/friend-paid", json={
+            "name": "Ravi Sample", "my_share_inr": 300, "day": "2026-12-20", **extra}).json()
+        row = client.get(f"/api/v1/transactions/{bill['txn_id']}").json()
+        when = datetime.fromisoformat(row["transacted_at_utc"].replace("Z", "+00:00")).replace(tzinfo=None) + IST
+        return row["has_time"], when.strftime("%Y-%m-%d %H:%M")
+
+    assert paid() == (False, "2026-12-20 12:00")
+    assert paid(at="21:15") == (True, "2026-12-20 21:15")
+    assert paid(at="12:00") == (True, "2026-12-20 12:00")
+    assert paid(at="00:00") == (True, "2026-12-20 00:00")
+    # Closing a balance happens on a day, not at a moment worth showing
+    ravi = _people(client)["people"][0]
+    client.post(f"/api/v1/people/{ravi['id']}/payment", json={"amount_inr": 1500, "received": False})
+    client.post(f"/api/v1/people/{ravi['id']}/settle-rest")
+    written = db.query(Transaction).filter(Transaction.merchant_clean.like("Written off%")).one()
+    assert client.get(f"/api/v1/transactions/{written.id}").json()["has_time"] is False
