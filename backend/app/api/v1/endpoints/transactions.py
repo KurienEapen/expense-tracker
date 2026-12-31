@@ -20,7 +20,7 @@ from app.categorizer.money_movement import NON_SPEND_CATEGORIES, is_bank_credit
 from app.services.payee import guesses
 from app.services import people
 from app.services.people import open_person_for
-from app.services.spend import apply_period, ist_date, is_income, is_spend, spend_paise
+from app.services.spend import apply_period, ist_date, is_income, is_spend, merchant_is, spend_paise
 
 router = APIRouter()
 
@@ -176,6 +176,7 @@ def filtered_transactions(
     end: Optional[date] = None,
     kind: Optional[str] = None,
     payee: Optional[str] = None,
+    merchant: Optional[str] = None,
 ):
     """The query behind both the transaction list and its totals, so the two cannot disagree."""
     from app.models.tag import Tag
@@ -213,6 +214,9 @@ def filtered_transactions(
             (Transaction.notes.ilike(s))
         )
 
+    if merchant:
+        query = query.filter(merchant_is(merchant))
+
     if payee:
         names = people.merchant_names(db)
         if payee == "unmarked":
@@ -239,6 +243,7 @@ def list_transactions(
     offset: int = Query(0, ge=0),
     kind: Optional[str] = Query(None, description="spending | income | a type such as Repayments"),
     payee: Optional[str] = Query(None, pattern="^(people|businesses|unmarked)$"),
+    merchant: Optional[str] = Query(None, description="Exactly this merchant, as named on Trends"),
     sort: str = Query("date", pattern="^(date|category|account|amount|name)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     db: Session = Depends(get_db)
@@ -247,7 +252,7 @@ def list_transactions(
     Lists parsed transactions with optional filtering and pagination.
     """
     query = filtered_transactions(db, issuer, card_last4, transaction_type, category, tag,
-                                  search, needs_review, start, end, kind, payee)
+                                  search, needs_review, start, end, kind, payee, merchant)
     # unnamed entries are shown as "Transaction", so they sort as that word
     shown = func.lower(func.coalesce(Transaction.merchant_clean, Transaction.merchant_raw, "Transaction"))
     if sort == "name":
@@ -280,11 +285,14 @@ def get_filtered_totals(
     end: Optional[date] = Query(None, alias="to"),
     kind: Optional[str] = Query(None),
     payee: Optional[str] = Query(None),
+    merchant: Optional[str] = Query(None),
+    transaction_type: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     """Totals over everything the list filters match, not just the page on screen."""
     items = filtered_transactions(db, issuer=issuer, category=category, tag=tag,
-                                  search=search, start=start, end=end, kind=kind, payee=payee).all()
+                                  search=search, start=start, end=end, kind=kind, payee=payee, merchant=merchant,
+                                  transaction_type=transaction_type).all()
     first = db.query(Transaction).filter(Transaction.status != "ignored") \
         .order_by(Transaction.transacted_at_utc.asc()).first()
     return {

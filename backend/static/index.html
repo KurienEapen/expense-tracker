@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20261231_phone">
-  <script src="/config.js?v=20261231_phone"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261231_top5">
+  <script src="/config.js?v=20261231_top5"></script>
   <title>Passbook</title>
 </head>
 <body>
@@ -162,7 +162,7 @@
           <div class="column">
             <section class="panel">
               <div class="panel-header"><h2 class="panel-title">By category</h2></div>
-              <div id="categoryBreakdownList" class="stack"><div class="empty" data-loader="loadSummaryStats">Loading…</div></div>
+              <div id="categoryBreakdownList" class="category-split"><div class="empty" data-loader="loadSummaryStats">Loading…</div></div>
             </section>
 
             <section class="panel">
@@ -233,6 +233,9 @@
               <input type="text" id="searchInput" class="input-control" aria-label="Search transactions" placeholder="Search merchant, issuer or notes..." oninput="debounceSearch()">
               <button type="button" id="filtersToggle" class="chip" aria-expanded="false" aria-controls="filterPanel" onclick="toggleFilters()">Filters</button>
               <div id="filterPanel" hidden>
+                <label id="merchantField" hidden><span>Merchant</span> <select id="merchantFilter" class="input-control" aria-label="Merchant" onchange="loadFullTransactions()">
+                  <option value="">All merchants</option>
+                </select></label>
                 <label><span>Account</span> <select id="issuerFilter" class="input-control" aria-label="Account" onchange="loadFullTransactions()">
                   <option value="">All accounts</option>
                 </select></label>
@@ -247,6 +250,11 @@
                   <option value="Card Bill Payment">Card bill payment</option>
                   <option value="Investment">Investment</option>
                   <option value="Cash Withdrawal">Cash withdrawal</option>
+                </select></label>
+                <label id="directionField" hidden><span>Money in or out</span> <select id="directionFilter" class="input-control" aria-label="Money in or out" onchange="loadFullTransactions()">
+                  <option value="">In and out</option>
+                  <option value="debit">Money out</option>
+                  <option value="credit">Money in</option>
                 </select></label>
                 <label><span>Category</span> <select id="categoryFilter" class="input-control" aria-label="Category" onchange="loadFullTransactions()">
                   <option value="">All categories</option>
@@ -921,8 +929,8 @@
 
   <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261231_phone"></script>
-  <script src="/people.js?v=20261231_phone"></script>
-  <script src="/import.js?v=20261231_phone"></script>
+  <script src="/app.js?v=20261231_top5"></script>
+  <script src="/people.js?v=20261231_top5"></script>
+  <script src="/import.js?v=20261231_top5"></script>
 </body>
 </html>

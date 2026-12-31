@@ -2,6 +2,8 @@
 from datetime import date, datetime, timedelta
 from typing import Optional, Tuple
 
+from sqlalchemy import case, func
+
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES
 from app.models.transaction import Transaction
 
@@ -29,6 +31,20 @@ def is_spend(t: Transaction) -> bool:
 
 def is_income(t: Transaction) -> bool:
     return t.transaction_type == "credit" and t.category not in NON_SPEND_CATEGORIES + ["Repayments", "Repayment"]
+
+NO_MERCHANT = "No merchant name"
+
+def merchant_label(t: Transaction) -> str:
+    """The name Trends groups by. The bank's own reference (e.g. BIL*NEFT*...) says more than a blank name."""
+    return next((n for n in ((t.merchant_clean or "").strip(), (t.merchant_raw or "").strip())
+                 if n.lower() not in ("", "transaction")), NO_MERCHANT)
+
+def merchant_is(name: str):
+    """The same rule as merchant_label, as a query filter."""
+    clean, raw = (func.trim(func.coalesce(c, "")) for c in (Transaction.merchant_clean, Transaction.merchant_raw))
+    label = case((func.lower(clean).notin_(["", "transaction"]), clean),
+                 (func.lower(raw).notin_(["", "transaction"]), raw), else_=NO_MERCHANT)
+    return func.lower(label) == func.lower(name.strip())
 
 def spend_paise(t: Transaction) -> int:
     """The user's own share of a split bill, otherwise the whole amount."""

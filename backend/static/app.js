@@ -430,7 +430,10 @@ function closeMore(sectionId) {
 
 async function loadSummaryStats() {
   try {
-    const data = await getJson(`/transactions/summary?${periodQuery()}`, loadSummaryStats);
+    const [data, spending] = await Promise.all([
+      getJson(`/transactions/summary?${periodQuery()}`, loadSummaryStats),
+      getJson('/analytics/spending', loadSummaryStats).catch(() => null) // only the colours need it
+    ]);
 
     // Update Title if returned from API
     if (data.app_title) {
@@ -462,10 +465,14 @@ async function loadSummaryStats() {
       fill.classList.toggle('over', left < 0);
     }
 
-    const rows = (data.movements || []).map(m => [`${m.category} (${m.count})`, m.amount_inr]);
-    rows.push(['Money received', data.income_inr]);
-    document.getElementById('movementList').innerHTML = rows.map(([name, amount]) =>
-      `<div class="list-row"><span>${escapeHtml(name)}</span><span>${money(amount, 2)}</span></div>`).join('');
+    // Each row counts money going out only, so its list does too
+    const rows = (data.movements || []).map(m => [m.category, m.amount_inr, m.category, 'debit', m.count]);
+    rows.push(['Money received', data.income_inr, 'income', '', '']);
+    document.getElementById('movementList').innerHTML = rows.map(([name, amount, kind, direction, count]) => `
+      <button type="button" class="list-row list-button" onclick="openTransactions({ kind: ${jsArg(kind)}, direction: '${direction}' })" title="View ${escapeHtml(name)} transactions">
+        <span>${escapeHtml(name)} <span class="muted">${count}</span></span>
+        <span>${money(amount, 2)}</span>
+      </button>`).join('');
 
     // Net Receivables
     const recFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(data.net_receivables_inr || 0);
@@ -484,7 +491,8 @@ async function loadSummaryStats() {
     document.getElementById('mobNavReview').setAttribute('aria-label', data.unreviewed_count ? `Review, ${data.unreviewed_count} to sort` : 'Review');
 
     // Category Breakdown List
-    renderCategoryBreakdown(data.category_breakdown);
+    renderCategoryBreakdown(data.category_breakdown, topCategories(spending?.months
+      || [{ categories: Object.fromEntries(data.category_breakdown.map(c => [c.category, c.amount_inr])) }], Infinity));
 
     // Issuer Breakdown List
     renderIssuerBreakdown(data.issuer_breakdown);
@@ -494,27 +502,69 @@ async function loadSummaryStats() {
   }
 }
 
-function renderCategoryBreakdown(items) {
+function renderCategoryBreakdown(items, ranked) {
   const container = document.getElementById('categoryBreakdownList');
   if (!items || items.length === 0) {
     container.innerHTML = `<div style="color:var(--text-muted); padding:12px;" data-loader="loadSummaryStats">Nothing spent in this period.</div>`;
     return;
   }
 
-  container.innerHTML = items.map(cat => {
-    const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(cat.amount_inr);
-    return `
-      <button type="button" class="category-spend-row${cat.category === 'Uncategorized' ? ' uncategorized' : ''}" onclick="openTransactions({ category: ${jsArg(cat.category)} })" title="View ${escapeHtml(cat.category)} transactions">
-        <span class="category-header">
-          <span class="category-name" title="${escapeHtml(cat.category)}">${escapeHtml(cat.category)}</span>
-          <span class="category-pct">${cat.percentage}%</span>
-          <span class="category-amount">${formatted}</span>
-          <span class="category-go" aria-hidden="true">›</span>
-        </span>
-        <span class="progress-track thin"><span class="progress-fill" style="width: ${cat.percentage}%;"></span></span>
-      </button>
-    `;
+  // The five biggest of this period get a slice; the rest share a grey one and keep their own rows.
+  // A colour goes with the rank over all months, as on Trends, so it stays put when the period changes
+  const named = items.map(cat => cat.category).filter(c => c !== 'Uncategorized').slice(0, 5);
+  const colors = named.map(c => ranked.indexOf(c) + 1).map(n => n >= 1 && n <= 8 ? n : 0);
+  const spare = [8, 7, 6, 5, 4, 3, 2, 1].filter(n => !colors.includes(n));
+  const colorOf = i => `var(--series-${colors[i] || (colors[i] = spare.shift())})`;
+  const money = (v, digits) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: digits }).format(v);
+  const slices = [
+    ...named.map((c, i) => ({ name: c, color: colorOf(i), amount: 0 })),
+    { name: 'Other categories', color: 'var(--series-other)', amount: 0 },
+    { name: 'Uncategorized', color: 'var(--series-none)', amount: 0 }
+  ];
+  const sliceOf = category => category === 'Uncategorized' ? slices.length - 1
+    : named.includes(category) ? named.indexOf(category) : slices.length - 2;
+  items.forEach(cat => { slices[sliceOf(cat.category)].amount += cat.amount_inr; });
+
+  const total = slices.reduce((sum, s) => sum + s.amount, 0) || 1;
+  const radius = 88, around = 2 * Math.PI * radius;
+  let start = 0;
+  const ring = slices.map((s, i) => {
+    if (s.amount <= 0) return '';
+    const length = s.amount / total * around;
+    const open = s.name === 'Other categories' ? '' : ` onclick="openTransactions({ category: ${jsArg(s.name)} })" class="opens"`;
+    const circle = `<circle data-slice="${i}" cx="110" cy="110" r="${radius}" stroke-dasharray="${Math.max(length - 2, 1)} ${around}" stroke-dashoffset="${-start}" style="stroke:${s.color}"${open}/>`;
+    start += length;
+    return circle;
   }).join('');
+
+  container.innerHTML = `
+    <div class="category-donut">
+      <svg viewBox="0 0 220 220" role="img" aria-label="Spending split: ${escapeHtml(slices.filter(s => s.amount > 0).map(s => `${s.name} ${Math.round(s.amount / total * 100)}%`).join(', '))}">
+        <g transform="rotate(-90 110 110)">${ring}</g>
+      </svg>
+      <div class="category-donut-label" aria-hidden="true"><span></span><strong></strong></div>
+    </div>
+    <div class="category-list">${items.map(cat => `
+      <button type="button" class="category-spend-row" data-slice="${sliceOf(cat.category)}" onclick="openTransactions({ category: ${jsArg(cat.category)} })" title="View ${escapeHtml(cat.category)} transactions">
+        <i class="category-dot" style="background:${slices[sliceOf(cat.category)].color}"></i>
+        <span class="category-name">${escapeHtml(cat.category)}</span>
+        <span class="category-pct">${cat.percentage}%</span>
+        <span class="category-amount">${money(cat.amount_inr, 2)}</span>
+        <span class="category-go" aria-hidden="true">›</span>
+      </button>`).join('')}
+    </div>`;
+
+  const [label, value] = container.querySelector('.category-donut-label').children;
+  const show = index => {
+    const slice = slices[index];
+    label.textContent = slice ? slice.name : document.getElementById('spendLabel').textContent;
+    value.textContent = money(slice ? slice.amount : total, 0);
+    container.classList.toggle('picking', Boolean(slice));
+    container.querySelectorAll('[data-slice]').forEach(el => el.classList.toggle('picked', el.dataset.slice === index));
+  };
+  container.onpointerover = e => show(e.target.closest('[data-slice]')?.dataset.slice);
+  container.onpointerleave = () => show();
+  show();
 }
 
 function renderIssuerBreakdown(items) {
@@ -538,8 +588,9 @@ function renderIssuerBreakdown(items) {
 }
 
 // From an overview figure to the entries behind it: same period, only that filter
-function openTransactions({ category = '', issuer = '' }) {
-  document.getElementById('kindFilter').value = '';
+function openTransactions({ category = '', issuer = '', kind = '', direction = '' }) {
+  document.getElementById('kindFilter').value = kind;
+  document.getElementById('directionFilter').value = direction;
   document.getElementById('categoryFilter').disabled = false;
   const select = document.getElementById('categoryFilter');
   if (category && ![...select.options].some(o => o.value === category)) select.add(new Option(category, category));
@@ -548,9 +599,24 @@ function openTransactions({ category = '', issuer = '' }) {
   document.getElementById('payeeFilter').value = '';
   document.getElementById('tagFilter').value = '';
   document.getElementById('searchInput').value = '';
+  document.getElementById('merchantFilter').value = '';
+  if (kind) updateCategoryFilter();
   const [from, to] = periodRange();
   const choice = document.getElementById('periodSelect').value;
   const range = { this: 'month', last: 'lastmonth', all: 'all' }[choice] || 'custom';
+  txDates = range === 'custom' ? { range, from, to } : { range, from: '', to: '' };
+  showSection('transactions');
+}
+
+// From a merchant on Trends to its spending in the month shown there
+function openMerchant(name) {
+  Object.values(FILTER_IDS).forEach(id => { document.getElementById(id).value = ''; });
+  const select = document.getElementById('merchantFilter');
+  select.replaceChildren(new Option('All merchants', ''), new Option(name, name, true, true));
+  document.getElementById('kindFilter').value = 'spending';
+  updateCategoryFilter();
+  const [from, to] = monthBounds(trendData.selected);
+  const range = from === monthRange(0)[0] ? 'month' : from === monthRange(-1)[0] ? 'lastmonth' : 'custom';
   txDates = range === 'custom' ? { range, from, to } : { range, from: '', to: '' };
   showSection('transactions');
 }
@@ -603,7 +669,7 @@ function showSortState() {
   });
 }
 
-const FILTER_IDS = { search: 'searchInput', issuer: 'issuerFilter', kind: 'kindFilter', category: 'categoryFilter', payee: 'payeeFilter', tag: 'tagFilter' };
+const FILTER_IDS = { search: 'searchInput', issuer: 'issuerFilter', kind: 'kindFilter', category: 'categoryFilter', payee: 'payeeFilter', tag: 'tagFilter', merchant: 'merchantFilter', transaction_type: 'directionFilter' };
 
 // The dates plus whatever is set, ready for the list and the totals alike
 function txFilters() {
@@ -616,6 +682,10 @@ function txFilters() {
 function showActiveFilters() {
   const active = Object.values(FILTER_IDS).map(id => document.getElementById(id));
   active.forEach(el => el.classList.toggle('filter-on', Boolean(el.value)));
+  // Only set from Trends and Overview figures, so these are out of sight until then
+  ['merchant', 'direction'].forEach(name => {
+    document.getElementById(`${name}Field`).hidden = !document.getElementById(`${name}Filter`).value;
+  });
   document.getElementById('clearFilters').hidden = !active.some(el => el.value);
   // On a phone the pickers are folded away: the button counts what is on, and the line below names it
   const picked = active.filter(el => el.value && el.id !== 'searchInput');
@@ -1568,10 +1638,14 @@ function renderTrendDaily() {
 }
 
 // Colour belongs to the category: ranked over all months, so picking a month repaints nothing
-function trendSeries() {
+function topCategories(months, count = 5) {
   const totals = {};
-  trendData.months.forEach(m => Object.entries(m.categories).forEach(([c, v]) => { if (c !== 'Uncategorized') totals[c] = (totals[c] || 0) + v; }));
-  const named = Object.keys(totals).sort((a, b) => totals[b] - totals[a]).slice(0, 5);
+  months.forEach(m => Object.entries(m.categories).forEach(([c, v]) => { if (c !== 'Uncategorized') totals[c] = (totals[c] || 0) + v; }));
+  return Object.keys(totals).sort((a, b) => totals[b] - totals[a]).slice(0, count);
+}
+
+function trendSeries() {
+  const named = topCategories(trendData.months);
   return [
     ...named.map((c, i) => ({ name: c, color: `var(--series-${i + 1})`, value: m => m.categories[c] || 0 })),
     { name: 'Other categories', color: 'var(--series-other)', value: m => Object.entries(m.categories).reduce((sum, [c, v]) => sum + (c === 'Uncategorized' || named.includes(c) ? 0 : v), 0) },
@@ -1592,7 +1666,7 @@ function renderTrendMonths() {
       <div class="trend-month">
         <div class="trend-line"><span class="strong">${monthName(m.key)}</span><span>${rupees(sum(m))}${showNone ? '' : ' categorized'}</span></div>
         <div class="trend-stack" style="width:${sum(m) / max * 100}%" role="img" aria-label="${escapeHtml(used.filter(s => s.value(m)).map(s => `${s.name} ${rupees(s.value(m))}`).join(', '))}">
-          ${used.filter(s => s.value(m) > 0).map(s => `<span style="flex:${s.value(m)}; background:${s.color}" title="${escapeHtml(s.name)}: ${rupees(s.value(m))}"></span>`).join('')}
+          ${used.filter(s => s.value(m) > 0).map(s => `<span style="flex:${s.value(m)}; background:${s.color}" data-name="${escapeHtml(s.name)}" data-amount="${rupees(s.value(m))}"></span>`).join('')}
         </div>
       </div>`).join('')}
     <div class="trend-legend">${used.map(s => `<span><i style="background:${s.color}"></i>${escapeHtml(s.name)}</span>`).join('')}</div>
@@ -1602,8 +1676,31 @@ function renderTrendMonths() {
         <thead><tr><th>Category</th>${months.map(m => `<th class="num">${monthName(m.key)}</th>`).join('')}</tr></thead>
         <tbody>${used.map(s => `<tr><th>${escapeHtml(s.name)}</th>${months.map(m => `<td class="num">${rupees(s.value(m))}</td>`).join('')}</tr>`).join('')}</tbody>
       </table></div>
-    </details>`;
+    </details>
+    <div class="trend-tip" aria-hidden="true" hidden><span></span><strong></strong></div>`;
 }
+
+// Name and amount of the segment under the pointer; on touch, a tap shows it until the next tap or scroll
+function showTrendTip(e) {
+  const tip = document.querySelector('#trendMonths .trend-tip');
+  if (!tip) return;
+  const segment = e.target.closest?.('.trend-stack span');
+  tip.hidden = !segment;
+  if (!segment) return;
+  tip.children[0].textContent = segment.dataset.name;
+  tip.children[1].textContent = segment.dataset.amount;
+  const bar = segment.getBoundingClientRect();
+  const half = tip.offsetWidth / 2;
+  const above = bar.top - tip.offsetHeight - 6;
+  tip.style.left = `${Math.max(8, Math.min(e.clientX - half, document.documentElement.clientWidth - half * 2 - 8))}px`;
+  tip.style.top = `${above < 8 ? bar.bottom + 6 : above}px`;
+}
+document.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') showTrendTip(e); });
+document.addEventListener('click', showTrendTip);
+document.addEventListener('scroll', () => {
+  const tip = document.querySelector('#trendMonths .trend-tip');
+  if (tip) tip.hidden = true;
+}, { capture: true, passive: true });
 
 function renderTrendChange(versus) {
   const d = trendData;
@@ -1623,15 +1720,15 @@ function renderTrendChange(versus) {
 function trendBars(rows) {
   const max = Math.max(...rows.map(r => r.amount), 1);
   return rows.map(r => `
-    <div class="trend-bar">
-      <div class="trend-line"><span>${escapeHtml(r.name)}${r.note ? ` <small class="muted">${r.note}</small>` : ''}</span><span class="strong">${rupees(r.amount)}</span></div>
-      <div class="trend-track"><span style="width:${Math.max(r.amount / max * 100, 1)}%; background:${r.color || 'var(--accent-primary)'}"></span></div>
-    </div>`).join('');
+    ${r.open ? `<button type="button" class="trend-bar trend-open" onclick="${r.open}" title="View ${escapeHtml(r.name)} transactions">` : '<div class="trend-bar">'}
+      <span class="trend-line"><span>${escapeHtml(r.name)}${r.note ? ` <small class="muted">${r.note}</small>` : ''}</span><span class="strong">${rupees(r.amount)}</span></span>
+      <span class="trend-track"><span style="width:${Math.max(r.amount / max * 100, 1)}%; background:${r.color || 'var(--accent-primary)'}"></span></span>
+    ${r.open ? '</button>' : '</div>'}`).join('');
 }
 
 function renderTrendMerchants() {
   document.getElementById('trendMerchants').innerHTML = trendData.merchants.length
-    ? trendBars(trendData.merchants.map(m => ({ ...m, note: m.count > 1 ? `${m.count} payments` : '' })))
+    ? trendBars(trendData.merchants.map(m => ({ ...m, open: `openMerchant(${jsArg(m.name)})`, note: m.count > 1 ? `${m.count} payments` : '' })))
     : '<div class="empty">No spending this month.</div>';
 }
 

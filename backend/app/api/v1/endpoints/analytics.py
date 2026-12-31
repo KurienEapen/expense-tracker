@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.transaction import Transaction
 from app.categorizer.money_movement import NON_SPEND_CATEGORIES
-from app.services.spend import IST, is_spend, ist_date, spend_paise
+from app.services.spend import IST, is_spend, ist_date, merchant_label, spend_paise
 
 router = APIRouter()
 
@@ -261,9 +261,7 @@ def get_spending_breakdown(month: Optional[str] = None, db: Session = Depends(ge
 
     merchants = {}
     for t in now["spends"]:
-        # The bank's own reference (e.g. BIL*NEFT*...) says more than a blank name
-        name = next((n for n in ((t.merchant_clean or "").strip(), (t.merchant_raw or "").strip())
-                     if n.lower() not in ("", "transaction")), "No merchant name")
+        name = merchant_label(t)
         entry = merchants.setdefault(name.lower(), {"name": name, "paise": 0, "count": 0})
         entry["paise"] += spend_paise(t)
         entry["count"] += 1
