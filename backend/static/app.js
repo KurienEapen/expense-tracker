@@ -854,6 +854,10 @@ function noteHtml(t) {
 // Paid out of money already counted when it was set aside
 const setAsideNote = t => t.from_set_aside ? '<div class="set-aside-note">From set-aside, not counted again</div>' : '';
 
+// Only when the entry came with one: a statement or a hand-made entry may have just the day
+const timeHtml = t => t.has_time === false || !t.transacted_at_utc ? '' :
+  `<span class="entry-time">${new Date(t.transacted_at_utc).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true })}</span>`;
+
 function renderTransactionRow(t, showAction) {
   const merchant = t.merchant_clean || t.merchant_raw || 'Transaction';
   const totalAmountFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(t.amount_inr);
@@ -967,7 +971,7 @@ function renderTransactionRow(t, showAction) {
       </td>
       <td>${categoryControl(t)}</td>
       <td>${escapeHtml(issuerStr)}</td>
-      <td class="nowrap">${dateFormatted}</td>
+      <td class="nowrap">${dateFormatted}${timeHtml(t)}</td>
       <td class="amount-text num${isCredit ? ' credit' : ''}">${amountHtml(t)}</td>
       <td class="actions">${actionButtonsHtml}</td>
     </tr>
@@ -1070,7 +1074,7 @@ function renderMobileTransactionCard(t) {
           ${mobScissorBtn}
           ${mobTagsHtml}
         </div>
-        <span>${dateFormatted}</span>
+        <span class="mob-date">${dateFormatted}${timeHtml(t)}</span>
       </div>
       ${mobDebugHtml}
       ${splitControlsHtml}
@@ -3325,11 +3329,11 @@ function showNameHistory(history) {
   box.hidden = false;
 }
 
-// For a person or shop the box is only worth showing once the name has changed
+// For a person or shop the box is only worth showing while the name differs from their usual one
 function showNameChoices() {
-  const { t, bank, usual, name, standing, touched } = naming;
+  const { t, bank, usual, standing, touched } = naming;
   const typed = document.getElementById('nameInput').value.trim();
-  const every = Boolean(bank) && typed !== '' && typed !== name && typed !== usual;
+  const every = Boolean(bank) && typed !== '' && typed !== usual;
   showKind();
   document.getElementById('nameEveryRow').hidden = !every && !standing;
   if (standing) {
@@ -3413,18 +3417,20 @@ async function saveEntryName(event) {
   const name = document.getElementById('nameInput').value.trim();
   const note = document.getElementById('nameNote').value.trim();
   const ticked = document.getElementById('nameEvery').checked;
-  const everyone = Boolean(bank) && ticked && name !== '' && name !== before;
+  const everyone = Boolean(bank) && ticked && name !== '' && name !== usual;
+  // What was said of this entry's own name goes along when that name is given to everyone
+  const said = picked || (t.own_name && name === before ? t.own_kind : null);
   const save = document.getElementById('nameSave');
   save.disabled = true;
   try {
     if (everyone) {
       const same = known.find(n => n.name.toLowerCase() === name.toLowerCase());
-      if (t.person_id && (!same || same.id === t.person_id)) await api(`/names/${t.person_id}`, { name, ...(picked && { kind: picked }) });
+      if (t.person_id && (!same || same.id === t.person_id)) await api(`/names/${t.person_id}`, { name, ...(said && { kind: said }) });
       else {
-        const kind = picked || t.person_kind || (/^\s*(mr|mrs|ms|dr)\b/i.test(bank) || !['credit', 'prepaid', 'debit'].includes(t.card_type) ? 'person' : 'business');
+        const kind = said || t.person_kind || (/^\s*(mr|mrs|ms|dr)\b/i.test(bank) || !['credit', 'prepaid', 'debit'].includes(t.card_type) ? 'person' : 'business');
         const id = same ? same.id : (await api('/names', { name, kind })).id;
         await api('/people/link', { txn_id: t.id, person_id: id });
-        if (same && picked && picked !== same.kind) await api(`/names/${id}`, { kind: picked });
+        if (same && said && said !== same.kind) await api(`/names/${id}`, { kind: said });
       }
     }
     // The usual name, or none, takes this entry's own name away again

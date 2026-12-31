@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,7 +12,7 @@ from app.schemas.amounts import rupees
 from app.services import category as categories
 from app.services import people as svc
 from app.services import screenshot
-from app.services.spend import IST
+from app.services.spend import IST, day_at
 
 router = APIRouter()
 
@@ -42,6 +42,7 @@ class FriendPaidIn(BaseModel):
     title: str = "Paid by a friend"
     category: str = "Food & Dining"
     day: Optional[date] = None
+    at: Optional[time] = None  # in India; left out when it isn't known
 
 
 class PaymentIn(BaseModel):
@@ -393,8 +394,7 @@ def read_screenshot(payload: ScreenshotIn, db: Session = Depends(get_db)):
 
 @router.post("/splits/friend-paid")
 def friend_paid(payload: FriendPaidIn, db: Session = Depends(get_db)):
-    when = datetime.combine(payload.day, datetime.min.time()) + timedelta(hours=12) - IST \
-        if payload.day else datetime.utcnow()
+    when = day_at(payload.day, payload.at and payload.at.replace(tzinfo=None))
     result = {}
 
     def change():

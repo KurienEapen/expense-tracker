@@ -219,6 +219,8 @@ async function openFriendPaidDialog() {
     <select id="paidCategory" class="input-control">${categories.map(c => `<option>${escapeHtml(c)}</option>`).join('')}</select>
     <label for="paidDay">Date</label>
     <input id="paidDay" class="input-control" type="date" value="${istToday()}">
+    <label for="paidTime">Time (optional)</label>
+    <input id="paidTime" class="input-control" type="time">
     <div id="peopleDialogError" class="form-error" role="alert"></div>
     <div class="dialog-actions">
       <button type="button" class="btn btn-primary" onclick="saveFriendPaid()">Save</button>
@@ -233,7 +235,8 @@ function saveFriendPaid() {
     my_share_inr: parseFloat(value('paidShare')) || 0,
     title: value('paidTitle') || 'Paid by a friend',
     category: value('paidCategory'),
-    day: value('paidDay') || null
+    day: value('paidDay') || null,
+    at: value('paidTime') || null
   }));
 }
 

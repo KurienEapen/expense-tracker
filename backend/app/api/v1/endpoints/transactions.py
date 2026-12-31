@@ -21,7 +21,7 @@ from app.services.payee import guess_kind, guesses
 from app.services import people
 from app.services.people import open_person_for
 from app.services.set_aside import is_borrowed
-from app.services.spend import IST, apply_period, ist_date, is_income, is_spend, merchant_is, spend_paise
+from app.services.spend import IST, apply_period, has_time, ist_date, is_income, is_spend, merchant_is, spend_paise
 
 router = APIRouter()
 
@@ -42,6 +42,7 @@ class TransactionResponse(BaseModel):
     own_kind: Optional[str] = None
     category: Optional[str]
     transacted_at_utc: datetime
+    has_time: bool = True  # False when only the day is known
     parsed_by_template_id: Optional[str]
     parser_confidence: float
     status: str
@@ -114,6 +115,7 @@ class TransactionResponse(BaseModel):
             own_kind=t.own_kind,
             category=t.category,
             transacted_at_utc=t.transacted_at_utc.replace(tzinfo=timezone.utc),
+            has_time=has_time(t.transacted_at_utc),
             parsed_by_template_id=t.parsed_by_template_id,
             parser_confidence=t.parser_confidence,
             status=t.status,
