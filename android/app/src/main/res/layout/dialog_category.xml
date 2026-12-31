@@ -6,7 +6,7 @@
 
     <com.google.android.material.textfield.TextInputLayout
         android:id="@+id/categoryBox"
-        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+        style="@style/Field"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="Name, for example Pets">

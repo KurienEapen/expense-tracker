@@ -159,3 +159,16 @@ def test_splitting_can_file_the_payment_too(db, client):
     db.refresh(bill)
     assert (bill.is_split, bill.category) == (False, "Grocery")
     assert client.post(f"/api/v1/splits/{bill.id}/just-me").json()["category"] == "Grocery"
+
+
+def test_a_zero_read_as_a_letter_keeps_the_person(db, client):
+    bill = _paid(db, 30000)
+    lines = [{"text": t, "left": l, "right": r, "top": y, "bottom": y + 32} for t, l, r, y in [
+        ("Oslo cafe", 460, 620, 200), ("Total: 7300", 390, 690, 400),
+        ("Sam Sample", 270, 510, 600), ("100.00", 846, 1006, 620), ("Unpaid", 270, 390, 650),
+        ("Olive Otto", 270, 510, 800), ("1O0.0O", 846, 1006, 820), ("Paid", 270, 340, 850),
+        ("You", 270, 340, 1000), ("100.00", 846, 1006, 1020), ("Sent this request", 270, 570, 1050)]]
+    draft = client.post("/api/v1/splits/read-screenshot", json={"lines": lines, "txn_id": bill.id}).json()
+    assert [(p["name"], p["amount_inr"]) for p in draft["people"]] == [
+        ("Sam Sample", 100), ("Olive Otto", 100), ("You", 100)]
+    assert (draft["total_inr"], draft["title"], draft["warnings"]) == (300, "Oslo cafe", [])
