@@ -119,7 +119,7 @@ def test_the_monthly_transfer_is_suggested_and_counts_before_it_is_seen_arriving
     # Its arrival, reported later, is the same money
     _txn(db, "BankB", "2222", "credit", 1000, (12, 3), "Self Transfer")
     apply_pots(db)
-    assert _figures(client) == (1000, 100, 900, 0) and _fund(client)["expected_inr"] == 6000
+    assert _figures(client) == (1000, 100, 6000, 0) and _fund(client)["expected_inr"] == 6000
     db.refresh(named)
     assert named.category == "Uncategorized"
 
@@ -147,3 +147,33 @@ def test_setup_needs_a_monthly_amount(client, db):
     _txn(db, "BankB", "2222", "debit", 100, (11, 5))
     res = client.post("/api/v1/pot-accounts", json={"issuer": "BankB", "card_last4": "2222", "kind": "set_aside"})
     assert res.status_code == 422 and "each month" in res.json()["detail"]
+
+
+def test_what_is_left_includes_money_from_before_the_ledger(client, db):
+    now = datetime.utcnow()
+    _txn(db, "BankA", "1111", "debit", 1000, now - timedelta(days=5), "Self Transfer")
+    _txn(db, "BankB", "2222", "credit", 1000, now - timedelta(days=5), "Self Transfer")
+    _txn(db, "BankB", "2222", "debit", 300, now - timedelta(days=4), "Donation", "Test Relative")
+    pot_id = _setup(client)
+    assert _figures(client) == (1000, 300, 700, 0) and _fund(client)["earlier_inr"] == 0
+    spent = _spent(client)
+
+    # 8,700 in the bank after the 300 was paid: 8,000 of it was there before
+    client.put(f"/api/v1/pot-accounts/{pot_id}/balance", json={"balance_inr": 8700})
+    earlier = lambda: _fund(client)["earlier_inr"]
+    assert _figures(client) == (1000, 300, 8700, 0) and earlier() == 8000
+
+    later = datetime.utcnow() + timedelta(minutes=1)
+    _txn(db, "BankB", "2222", "debit", 200, later, "Donation", "Test Relative")
+    _txn(db, "BankB", "2222", "debit", 5000, later, "Self Transfer")
+    for t in db.query(Transaction).filter(Transaction.fund_id.is_(None), Transaction.card_last4 == "2222"):
+        t.fund_id = pot_id
+    db.commit()
+    # Paying out lowers it. Borrowing does not, since that comes back
+    assert _figures(client) == (1000, 500, 8500, 5000) and earlier() == 8000
+    assert _fund(client)["expected_inr"] == 3500
+    assert _spent(client) == spent
+
+    # The bank holds less than the entries say: one is missing
+    client.put(f"/api/v1/pot-accounts/{pot_id}/balance", json={"balance_inr": 100, "on": (now - timedelta(days=3)).date().isoformat()})
+    assert earlier() == -600

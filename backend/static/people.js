@@ -357,9 +357,10 @@ function potHtml(p) {
       <h3>${name}</h3>
       <p class="muted">${aside ? `Set aside, ${money(p.monthly_inr)} a month` : `Shared payment, your share counts as ${escapeHtml(p.category)}`}</p>
       ${aside ? `<dl class="pot-figures">
+        ${p.earlier_inr > 0 ? figure('Already there', p.earlier_inr) : p.earlier_inr < 0 ? figure('Missing from entries', -p.earlier_inr) : ''}
         ${figure('Set aside', p.in_inr)}${figure('Used', p.used_inr)}${figure('Left', p.left_inr)}
         ${p.to_put_back_inr ? figure('Still to put back', p.to_put_back_inr) : ''}
-        ${tracked ? figure('Should be in the bank', p.expected_inr) : ''}
+        ${tracked && p.expected_inr !== p.left_inr ? figure('Should be in the bank', p.expected_inr) : ''}
       </dl>` : ''}
       ${aside && p.payouts.length ? `<details><summary>What it was used for (${p.payouts.length})</summary>
         ${p.payouts.map(t => `<div class="list-row"><span>${escapeHtml(t.name)}<small class="muted"> ${day(t.date)} · ${escapeHtml(t.category)}</small></span><span>${money(t.amount_inr)}</span></div>`).join('')}
