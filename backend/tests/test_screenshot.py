@@ -133,3 +133,29 @@ def test_a_bill_typed_without_its_paise_finds_the_payment(db, client):
     assert screenshot.read(db, lines)["match"] is None
     exact = _paid(db, 90000, "Shop Three")
     assert screenshot.read(db, lines)["match"]["txn_id"] == exact.id
+
+
+def test_a_split_started_from_a_payment_looks_at_no_other(db, client):
+    opened, _ = _paid(db, 90040), _paid(db, 90000, "Shop Two")
+    lines = column("Sample Diner", "900.00", "Added by you on 28 Dec 2026", "You paid 900.00",
+                   "You owe 450.00", "sam owes 450.00")
+    draft = client.post("/api/v1/splits/read-screenshot", json={"lines": lines, "txn_id": opened.id}).json()
+    assert draft["match"]["txn_id"] == opened.id and draft["my_share_inr"] == 450.4
+    other = _paid(db, 50000, "Shop Three")
+    draft = client.post("/api/v1/splits/read-screenshot", json={"lines": lines, "txn_id": other.id}).json()
+    assert draft["match"] is None and draft["my_share_inr"] == 450
+
+
+def test_splitting_can_file_the_payment_too(db, client):
+    bill = _paid(db, 90000)
+    body = {"my_share_inr": 450, "people": [{"name": "sam", "amount_inr": 450}]}
+    refused = client.post(f"/api/v1/splits/{bill.id}", json={**body, "category": "Nonsense"})
+    db.refresh(bill)
+    assert refused.status_code == 422 and not bill.is_split
+    client.post(f"/api/v1/splits/{bill.id}", json={**body, "category": "food & dining"})
+    db.refresh(bill)
+    assert (bill.is_split, bill.category, bill.needs_review) == (True, "Food & Dining", False)
+    client.post(f"/api/v1/splits/{bill.id}/just-me", json={"category": "Grocery"})
+    db.refresh(bill)
+    assert (bill.is_split, bill.category) == (False, "Grocery")
+    assert client.post(f"/api/v1/splits/{bill.id}/just-me").json()["category"] == "Grocery"

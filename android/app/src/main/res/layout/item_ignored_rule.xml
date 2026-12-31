@@ -51,15 +51,13 @@
 
             </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
+            <Button
                 android:id="@+id/btnDeleteRule"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Button.Quiet"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
                 android:text="Delete"
-                android:textColor="@color/status_error"
-                android:textSize="12sp"
-                app:rippleColor="@color/status_error_bg" />
+                android:textColor="@color/status_error" />
 
         </LinearLayout>
 

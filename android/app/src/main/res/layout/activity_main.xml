@@ -135,14 +135,13 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
-                    <com.google.android.material.button.MaterialButton
+                    <Button
                         android:id="@+id/btnOpenReview"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Button.Quiet"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:text="Sort now"
-                        app:cornerRadius="12dp" />
+                        android:text="Sort now" />
 
                 </LinearLayout>
 
@@ -219,26 +218,23 @@
                         android:layout_marginTop="18dp"
                         android:orientation="horizontal">
 
-                        <com.google.android.material.button.MaterialButton
+                        <Button
                             android:id="@+id/btnSyncNow"
-                            style="@style/Widget.Material3.Button"
+                            style="@style/Button.Main"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:text="Send now"
-                            app:cornerRadius="12dp" />
+                            android:text="Send now" />
 
-                        <com.google.android.material.button.MaterialButton
+                        <Button
                             android:id="@+id/btnCheckServer"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Button.Quiet"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:text="Check Server"
-                            app:cornerRadius="12dp"
-                            app:strokeColor="@color/outline_variant" />
+                            android:text="Check Server" />
 
                     </LinearLayout>
 
@@ -316,14 +312,13 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
-                    <com.google.android.material.button.MaterialButton
+                    <Button
                         android:id="@+id/btnOpenRawInspector"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Button.Quiet"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:text="Look through messages"
-                        app:cornerRadius="12dp" />
+                        android:text="Look through messages" />
 
                 </LinearLayout>
 

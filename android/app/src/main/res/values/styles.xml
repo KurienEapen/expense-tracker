@@ -1,0 +1,48 @@
+<resources>
+    <!-- One shape for every button. Bright green is for the one main action on a screen or card. -->
+    <style name="Button.Main" parent="Widget.Material3.Button">
+        <item name="cornerRadius">10dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <!-- Everything else that does something -->
+    <style name="Button.Quiet" parent="Button.Main">
+        <item name="backgroundTint">@color/button_quiet_bg</item>
+        <item name="android:textColor">@color/button_quiet_text</item>
+        <item name="rippleColor">@color/outline</item>
+        <item name="iconTint">@color/primary</item>
+        <item name="iconSize">18dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+    </style>
+
+    <!-- Three in a row at the foot of a card, icon above the label -->
+    <style name="Button.Quiet.Action">
+        <item name="iconGravity">textTop</item>
+        <item name="iconPadding">2dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:paddingStart">2dp</item>
+        <item name="android:paddingEnd">2dp</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <!-- Picking one of several, not doing something -->
+    <style name="Button.Choice" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="cornerRadius">10dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="backgroundTint">@color/choice_bg</item>
+        <item name="strokeColor">@color/choice_line</item>
+        <item name="android:textColor">@color/choice_text</item>
+    </style>
+</resources>

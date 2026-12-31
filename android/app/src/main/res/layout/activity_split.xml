@@ -53,20 +53,20 @@
 
             <Button
                 android:id="@+id/btnPayment"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/Button.Quiet"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:minHeight="48dp"
                 android:visibility="gone" />
 
             <Button
                 android:id="@+id/btnScreenshot"
+                style="@style/Button.Quiet"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:minHeight="48dp"
-                android:text="Add screenshot" />
+                android:text="Add screenshot"
+                app:icon="@drawable/ic_image" />
 
             <LinearLayout
                 android:id="@+id/friendBox"
@@ -139,21 +139,43 @@
 
                     <Button
                         android:id="@+id/btnAddPerson"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="wrap_content"
+                        style="@style/Button.Quiet"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
-                        android:minHeight="48dp"
-                        android:text="Add person" />
+                        android:layout_weight="1"
+                        android:text="Add person"
+                        app:icon="@drawable/ic_person_add" />
 
                     <Button
                         android:id="@+id/btnEqual"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="wrap_content"
+                        style="@style/Button.Quiet"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:text="Divide equally" />
+                        android:layout_weight="1"
+                        android:text="Divide equally"
+                        app:icon="@drawable/ic_divide" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/categoryBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Category"
+                    android:textColor="@color/text_secondary" />
+
+                <LinearLayout
+                    android:id="@+id/choices"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
@@ -166,18 +188,19 @@
 
         <Button
             android:id="@+id/btnJustMe"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
+            style="@style/Button.Quiet"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:minHeight="48dp"
+            android:layout_weight="1"
             android:text="Just me" />
 
         <Button
             android:id="@+id/btnSave"
-            android:layout_width="wrap_content"
+            style="@style/Button.Main"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
+            android:layout_weight="2"
             android:text="Save split" />
     </LinearLayout>
 </LinearLayout>

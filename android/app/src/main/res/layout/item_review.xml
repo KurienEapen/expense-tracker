@@ -53,17 +53,17 @@
 
         <Button
             android:id="@+id/btnSuggest"
+            style="@style/Button.Main"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp" />
+            android:layout_marginTop="8dp" />
 
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/chips"
+        <LinearLayout
+            android:id="@+id/choices"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            app:chipSpacingHorizontal="8dp" />
+            android:layout_marginTop="4dp"
+            android:orientation="vertical" />
 
         <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/cbRemember"
@@ -73,32 +73,45 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
+        <com.google.android.material.divider.MaterialDivider
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginVertical="12dp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:baselineAligned="false">
 
             <Button
                 android:id="@+id/btnDetails"
-                style="?attr/borderlessButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="Name or note" />
-
-            <Space
+                style="@style/Button.Quiet.Action"
                 android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:layout_height="match_parent"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:text="Name or note"
+                app:icon="@drawable/ic_edit" />
+
+            <Button
+                android:id="@+id/btnSplit"
+                style="@style/Button.Quiet.Action"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:text="Split"
+                app:icon="@drawable/ic_people" />
 
             <Button
                 android:id="@+id/btnNotExpense"
-                style="?attr/borderlessButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="Not an expense"
-                android:textColor="@color/text_secondary" />
+                style="@style/Button.Quiet.Action"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:contentDescription="Not an expense"
+                android:layout_weight="1"
+                android:text="Not expense"
+                app:icon="@drawable/ic_block" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

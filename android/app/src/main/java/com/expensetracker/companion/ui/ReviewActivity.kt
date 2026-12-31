@@ -22,12 +22,10 @@ import com.expensetracker.companion.data.ReviewApi
 import com.expensetracker.companion.data.SplitApi
 import com.expensetracker.companion.data.model.UnreviewedTransaction
 import com.expensetracker.companion.databinding.ActivityReviewBinding
-import com.expensetracker.companion.databinding.DialogCategoryBinding
 import com.expensetracker.companion.databinding.DialogDetailsBinding
 import com.expensetracker.companion.databinding.ItemReviewBinding
 import com.expensetracker.companion.reminder.Reminder
 import com.expensetracker.companion.reminder.ReviewRules
-import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.launch
@@ -163,14 +161,12 @@ class ReviewActivity : AppCompatActivity() {
         }
     }
 
-    private fun reason(e: Exception) = (e as? RefusedException)?.message ?: "server unreachable"
-
     /** The other spending categories, then the kinds of payment that are not spending. */
     private fun showMore(txn: UnreviewedTransaction, choose: (String) -> Unit) {
         val categories = Categories.current
-        val common = COMMON.map { it.first }
+        val common = COMMON_CATEGORIES.map { it.first }
         val options = categories.spending.filterNot { it in common }.map { it to it } +
-            categories.paidTypes.map { it.value to "${it.label} (not spending)" } + (NEW_CATEGORY to "New category…")
+            categories.paidTypes.map { it.value to "${it.label} (not spending)" } + (NEW_CATEGORY to NEW_CATEGORY_LABEL)
         MaterialAlertDialogBuilder(this)
             .setTitle("Category or type")
             .setItems(options.map { it.second }.toTypedArray()) { _, which ->
@@ -182,32 +178,6 @@ class ReviewActivity : AppCompatActivity() {
                 }
             }
             .show()
-    }
-
-    /** Added on the server first, so the website has it too; then this entry is filed under it. */
-    private fun askNewCategory(choose: (String) -> Unit) {
-        val form = DialogCategoryBinding.inflate(layoutInflater)
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("New category")
-            .setView(form.root)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Add and use", null)
-            .show()
-        val add = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        add.setOnClickListener {
-            add.isEnabled = false
-            lifecycleScope.launch {
-                try {
-                    val name = api.addCategory(form.etCategory.text.toString().trim())
-                    Categories.refresh(PreferencesManager(this@ReviewActivity))
-                    dialog.dismiss()
-                    choose(name)
-                } catch (e: Exception) {
-                    add.isEnabled = true
-                    form.categoryBox.error = "Not added: ${reason(e)}"
-                }
-            }
-        }
     }
 
     /** Naming the person keeps their balance right. */
@@ -313,34 +283,21 @@ class ReviewActivity : AppCompatActivity() {
             item.btnSuggest.text = if (txn.ownName.isNullOrBlank()) "$suggestion, like last time" else suggestion
             item.btnSuggest.setOnClickListener { suggestion?.let(choose) }
 
-            item.chips.removeAllViews()
-            (COMMON + MORE_LABEL to "").let {
-                (COMMON.map { c -> c.second to c.first } + (MORE_LABEL to "")).forEach { (label, category) ->
-                    item.chips.addView(Chip(item.root.context).apply {
-                        text = label
-                        setEnsureMinTouchTargetSize(true)
-                        setOnClickListener {
-                            if (category.isEmpty()) {
-                                showMore(txn, choose)
-                            } else {
-                                choose(category)
-                            }
-                        }
-                    })
-                }
+            item.choices.showChoices(COMMON_CATEGORIES.map { it.second } + MORE_LABEL) { index ->
+                COMMON_CATEGORIES.getOrNull(index)?.let { choose(it.first) } ?: showMore(txn, choose)
             }
             item.btnDetails.setOnClickListener { askDetails(txn) }
+            item.btnSplit.setOnClickListener {
+                startActivity(Intent(this@ReviewActivity, SplitActivity::class.java)
+                    .putExtra(SplitActivity.EXTRA_TXN_ID, txn.id)
+                    .putExtra(SplitActivity.EXTRA_CATEGORY, suggestion))
+            }
             item.btnNotExpense.setOnClickListener { confirmNotExpense(txn) }
         }
     }
 
     companion object {
         const val EXTRA_SINCE_MS = "since_ms"
-        private const val MORE_LABEL = "More…"
-        private const val NEW_CATEGORY = "+new"
-        private val COMMON = listOf(
-            "Food & Dining" to "Food", "Grocery" to "Grocery", "Shopping & E-Commerce" to "Shopping",
-            "Travel & Commute" to "Travel", "Fuel" to "Fuel")
         private val TIME = DateTimeFormatter.ofPattern("d MMM, h:mm a", Locale.ENGLISH)
     }
 }

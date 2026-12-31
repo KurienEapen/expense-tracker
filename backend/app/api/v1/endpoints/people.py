@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.models.people import BalanceEntry, MergeLog, Person
 from app.models.transaction import Transaction
 from app.schemas.amounts import rupees
+from app.services import category as categories
 from app.services import people as svc
 from app.services import screenshot
 from app.services.spend import IST
@@ -27,6 +28,10 @@ class SplitIn(BaseModel):
     my_share_inr: rupees("Your share", zero_ok=True)  # 0: paid for everyone else
     people: List[Share] = []
     carried: bool = True  # an older bill's shares are already in the carried-over balances
+    category: Optional[str] = None
+
+
+class JustMeIn(BaseModel):
     category: Optional[str] = None
 
 
@@ -114,6 +119,7 @@ def _bill_out(db: Session, txn: Transaction) -> dict:
         "merchant": txn.own_name or txn.merchant_clean or txn.merchant_raw or "Payment",
         "date": _day(txn.transacted_at_utc),
         "category": txn.category,
+        "account": txn.issuer,
         "split_state": txn.split_state,
         "my_share_inr": None if txn.my_share_paise is None else txn.my_share_paise / 100.0,
         "unassigned_inr": svc.unassigned_paise(db, txn) / 100.0,
@@ -372,12 +378,14 @@ class Line(BaseModel):
 
 class ScreenshotIn(BaseModel):
     lines: List[Line]
+    txn_id: Optional[int] = None  # the payment being split, when it is already known
 
 
 @router.post("/splits/read-screenshot")
 def read_screenshot(payload: ScreenshotIn, db: Session = Depends(get_db)):
     """Takes the text the phone recognised, not the picture. Saves nothing."""
-    draft = screenshot.read(db, [line.model_dump() for line in payload.lines])
+    draft = screenshot.read(db, [line.model_dump() for line in payload.lines],
+                            _txn(db, payload.txn_id) if payload.txn_id else None)
     if not draft:
         raise HTTPException(422, "I couldn't find a split in this screenshot")
     return draft
@@ -398,9 +406,28 @@ def friend_paid(payload: FriendPaidIn, db: Session = Depends(get_db)):
     return _bill_out(db, result["txn"])
 
 
+def _known_category(db: Session, name: Optional[str]) -> Optional[str]:
+    """The phone's list may be older than the server's, so a name is checked before anything is saved."""
+    if not name:
+        return None
+    category = categories.known(db, name)
+    if not category:
+        raise HTTPException(422, f"There is no category called {name.strip()}")
+    return category
+
+
+def _file_under(txn: Transaction, category: Optional[str]) -> None:
+    if category:
+        txn.category = category
+        txn.needs_review = False
+        txn.review_source = "user"
+        txn.reviewed_at_utc = datetime.utcnow()
+
+
 @router.post("/splits/{txn_id}")
 def split(txn_id: int, payload: SplitIn, db: Session = Depends(get_db)):
     txn = _txn(db, txn_id)
+    category = _known_category(db, payload.category)
 
     def change():
         svc.split_bill(db, txn, _paise(payload.my_share_inr),
@@ -408,18 +435,20 @@ def split(txn_id: int, payload: SplitIn, db: Session = Depends(get_db)):
                        paid=None if all(s.paid is None for s in payload.people)
                        else [i for i, s in enumerate(payload.people) if s.paid],
                        carried=payload.carried)
-        if payload.category:
-            txn.category = payload.category
-            txn.needs_review = False
-            txn.review_source = "user"
-            txn.reviewed_at_utc = datetime.utcnow()
+        _file_under(txn, category)
 
     _commit(db, change)
     return _bill_out(db, txn)
 
 
 @router.post("/splits/{txn_id}/just-me")
-def just_me(txn_id: int, db: Session = Depends(get_db)):
+def just_me(txn_id: int, payload: Optional[JustMeIn] = None, db: Session = Depends(get_db)):
     txn = _txn(db, txn_id)
-    _commit(db, lambda: svc.not_shared(db, txn))
+    category = _known_category(db, payload.category if payload else None)
+
+    def change():
+        svc.not_shared(db, txn)
+        _file_under(txn, category)
+
+    _commit(db, change)
     return _bill_out(db, txn)

@@ -76,14 +76,12 @@
             android:gravity="end"
             android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
+            <Button
                 android:id="@+id/btnConvertToTxn"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/Button.Quiet"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Make an entry"
-                android:textSize="12sp"
-                app:cornerRadius="8dp" />
+                android:text="Make an entry" />
 
         </LinearLayout>
 

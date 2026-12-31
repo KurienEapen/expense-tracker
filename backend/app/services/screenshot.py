@@ -181,7 +181,8 @@ def payment_out(txn: Transaction) -> dict:
     return {
         "txn_id": txn.id, "merchant": txn.merchant_clean or "Payment", "amount_inr": txn.amount_paise / 100.0,
         "date": (txn.transacted_at_utc + timedelta(hours=5, minutes=30)).date().isoformat(),
-        "account": txn.issuer, "already_split": bool(txn.is_split),
+        "account": txn.issuer, "category": txn.category,
+        "already_split": bool(txn.is_split),
     }
 
 
@@ -213,7 +214,8 @@ def _matching_payments(db: Session, total: float, day: Optional[date], title: Op
     return chosen, found
 
 
-def read(db: Session, lines: list) -> Optional[dict]:
+def read(db: Session, lines: list, opened: Optional[Transaction] = None) -> Optional[dict]:
+    """opened: the payment the user started from, so no other one is looked for."""
     rows = _rows(lines)
     found = _splitwise(rows) or _gpay(lines, rows) or _table(lines, rows)
     if not found:
@@ -251,7 +253,10 @@ def read(db: Session, lines: list) -> Optional[dict]:
                      "match_name": person.name if person else None, "confirmed": confirmed}
 
     match, matches = None, []
-    if payer_is_me is not False:
+    if opened:
+        if abs(opened.amount_paise - round(found["total"] * 100)) <= ROUNDED_PAISE:
+            match, matches = opened, [opened]
+    elif payer_is_me is not False:
         match, matches = _matching_payments(db, found["total"], found["day"], found["title"])
     extra = round(match.amount_paise / 100 - found["total"], 2) if match else 0
     if extra and mine is not None and mine + extra >= 0:
