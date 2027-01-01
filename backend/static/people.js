@@ -337,7 +337,34 @@ const potName = p => `${p.issuer} ··${p.card_last4}`;
 const potDay = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const potMonth = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 
-// What it is, its figures if it has any, and the rare controls folded away
+const payoutHtml = t => `<div class="list-row payout-row"><div>${escapeHtml(t.name)}<div class="muted">${potDay(t.date)} · ${escapeHtml(t.category)}</div></div>${noteHtml(t)}<span class="payout-amount">${money(t.amount_inr)}</span></div>`;
+
+// Two shapes: several people paying in, or money put by
+const potIcon = aside => `<span class="trip-banner-icon" aria-hidden="true"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">${aside
+  ? '<path d="M4 7h16v13H4zM3 4h18v3H3zM12 11v5M9.5 13.5L12 16l2.5-2.5"/>'
+  : '<path d="M9 11a4 4 0 100-8 4 4 0 000 8M2 21v-1a6 6 0 016-6h2a6 6 0 016 6v1M16 3.5a4 4 0 010 7M18 14.5a6 6 0 014 5.5v1"/>'}</svg></span>`;
+
+// A row that opens, like the ones in Auto-filing
+const potFold = (label, count, inside) => `<details class="pot-fold"><summary><span>${label}</span>${count ? `<span class="rule-count muted">${count}</span>` : ''}</summary>
+        <div class="pot-fold-body">${inside}</div></details>`;
+
+// A shared account: what the bank says is in it, what went in and out, and who paid
+function sharedHtml(p, figure) {
+  const b = p.balance;
+  const months = list => list.map(m => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'short', year: 'numeric' })).join(', ');
+  const since = p.ledger_from ? `Paid in and out are since ${potMonth(p.ledger_from)}.` : '';
+  const source = !b ? 'The bank has not sent a balance for this account yet.'
+    : b.entries_since ? `From the bank's balance on ${potDay(b.on)} and the entries since.` : `The bank's balance on ${potDay(b.on)}.`;
+  const missing = b && b.may_be_less ? ' No payment out seen since then, so there may be less in it now.' : '';
+  return `<dl class="pot-figures">
+        ${b ? figure('In the account', b.amount_inr) : ''}${figure('Paid in', p.in_inr)}${figure('Paid out', p.out_inr)}
+      </dl>
+      <p class="muted">${source}${missing} ${since}</p>
+      ${p.next_payment ? `<p>Next loan payment: ${money(p.next_payment.amount_inr)}, due ${potDay(p.next_payment.on)}</p>` : ''}
+      ${p.people.length ? potFold('Who paid in', p.people.length, p.people.map(x => `<div class="list-row"><div>${escapeHtml(x.name)}<div class="muted">${months(x.months)}</div></div><span class="payout-amount">${money(x.amount_inr)}</span></div>`).join('')) : ''}`;
+}
+
+// What it is, its figures, and the rare controls folded away
 function potHtml(p) {
   const aside = p.kind === 'set_aside';
   const name = escapeHtml(potName(p));
@@ -346,27 +373,25 @@ function potHtml(p) {
   const before = Math.max(0, p.earlier_inr); // what was in it before the ledger began
   const note = !tracked ? `Counts only from ${p.ledger_from ? potMonth(p.ledger_from) : 'the first entry'}. Add the balance to include what was already in it.`
     : before ? `${money(before)} before ${p.ledger_from ? potMonth(p.ledger_from) : 'the first entry'} + ${money(p.in_inr)} since` : '';
+  const payouts = p.payouts.length ? potFold('What it was used for', p.payouts.length, p.payouts.map(payoutHtml).join('')) : '';
   return `
-    <section class="pot-card" aria-label="${name}">
+    <section class="panel pot-card" aria-label="${name}">
       <div class="panel-header">
-        <div><h3>${name}</h3>
+        ${potIcon(aside)}
+        <div class="pot-name"><h3>${name}</h3>
           <p class="muted">${aside ? `Set aside, ${money(p.monthly_inr)} a month` : `Shared payment, your share counts as ${escapeHtml(p.category)}`}</p></div>
         ${aside ? `<button type="button" class="chip" aria-label="${tracked ? 'Update' : 'Add'} balance for ${name}" onclick="openBalanceDialog(${p.id})">${tracked ? 'Update' : 'Add'} balance</button>` : ''}
       </div>
       ${aside ? `<dl class="pot-figures">
-        ${figure('Set aside', p.in_inr + before)}${p.earlier_inr < 0 ? figure('Missing from entries', -p.earlier_inr) : ''}
-        ${figure('Used', p.used_inr)}${figure('Left', p.left_inr)}
+        ${figure('Left', p.left_inr)}${figure('Set aside', p.in_inr + before)}
+        ${p.earlier_inr < 0 ? figure('Missing from entries', -p.earlier_inr) : ''}${figure('Used', p.used_inr)}
         ${p.to_put_back_inr ? figure('Still to put back', p.to_put_back_inr) : ''}
         ${tracked && p.expected_inr !== p.left_inr ? figure('Should be in the bank', p.expected_inr) : ''}
       </dl>
-      ${note ? `<p class="muted">${note}</p>` : ''}` : ''}
-      ${aside && p.payouts.length ? `<details><summary>What it was used for (${p.payouts.length})</summary>
-        ${p.payouts.map(t => `<div class="list-row"><span>${escapeHtml(t.name)}<small class="muted"> ${potDay(t.date)} · ${escapeHtml(t.category)}</small></span><span>${money(t.amount_inr)}</span></div>`).join('')}
-      </details>` : ''}
-      <details><summary>Settings</summary>
-        ${tracked ? `<button type="button" class="chip" onclick="stopPotBalance(${p.id})">Stop tracking the balance</button>` : ''}
-        <button type="button" class="chip" onclick="removePot(${p.id})">Remove this account</button>
-      </details>
+      ${note ? `<p class="muted">${note}</p>` : ''}` : sharedHtml(p, figure)}
+      ${payouts}
+      ${potFold('Settings', 0, `${tracked ? `<button type="button" class="chip" onclick="stopPotBalance(${p.id})">Stop tracking the balance</button>` : ''}
+        <button type="button" class="chip" onclick="removePot(${p.id})">Remove this account</button>`)}
     </section>`;
 }
 

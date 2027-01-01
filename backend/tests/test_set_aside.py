@@ -53,7 +53,9 @@ def test_money_set_aside_counts_once_and_payouts_do_not_count_again(client, db):
     assert [t.category for t in (sent, came, back_out, back_in, given)] == [
         "Set aside", "Self Transfer", "Self Transfer", "Self Transfer", "Donation"]
     assert _figures(client) == (1000, 300, 700, 0)
-    assert [(p["name"], p["amount_inr"]) for p in _fund(client)["payouts"]] == [("Test Relative", 300)]
+    given.notes = "School fees"
+    db.commit()
+    assert [(p["name"], p["amount_inr"], p["notes"]) for p in _fund(client)["payouts"]] == [("Test Relative", 300, "School fees")]
 
     # Every total agrees
     assert _spent(client) == 1040 and _spent(client, kind="spending") == 1040

@@ -41,6 +41,8 @@ def _shown(db: Session, p: PotAccount) -> dict:
         shown.update(set_aside.summary(db, p), monthly_inr=(p.monthly_paise or 0) / 100.0,
                      balance_inr=None if p.balance_paise is None else p.balance_paise / 100.0,
                      balance_on=(p.balance_at_utc + IST).date().isoformat() if p.balance_at_utc else None)
+    else:
+        shown.update(svc.summary(db, p))
     return shown
 
 

@@ -173,7 +173,7 @@ def summary(db: Session, pot: PotAccount) -> dict:
             payouts.append({
                 "id": t.id, "date": ist_date(t).isoformat(), "amount_inr": t.amount_paise / 100.0,
                 "name": names.get(t.merchant_clean, (t.merchant_clean or t.merchant_raw or "No name", None))[0] if not t.own_name else t.own_name,
-                "category": t.category or "Uncategorized"})
+                "category": t.category or "Uncategorized", "notes": t.notes})
         elif _is_mine(pot, t):
             sent = pairs.get(t.id)
             if sent and sent.id in given_ids:

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#141513" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Passbook: your personal expense tracker">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/styles.css?v=20270101_groups">
+  <link rel="stylesheet" href="/styles.css?v=20270101_cards2">
   <script src="/config.js?v=20261231_top5"></script>
   <title>Passbook</title>
 </head>
@@ -393,14 +393,13 @@
             <div id="categoryBudgetsList"><div class="empty" data-loader="loadBudgets">Loading…</div></div>
           </div>
 
-          <div class="panel">
-            <div class="panel-header">
-              <h2 class="panel-title">Shared and set-aside accounts</h2>
-              <button type="button" class="btn btn-primary" onclick="openPotDialog()">Add account</button>
-            </div>
-            <p class="muted">Money you move into these counts as spending once. What they pay out isn't counted again.</p>
-            <div id="potList"><div class="empty" data-loader="loadPots">Loading…</div></div>
+          <!-- A heading for the cards below it: one account each -->
+          <div class="panel-header pot-heading">
+            <div><h2 class="panel-title">Shared and set-aside accounts</h2>
+              <p class="muted">Money you move into these counts as spending once. What they pay out isn't counted again.</p></div>
+            <button type="button" class="btn btn-primary" onclick="openPotDialog()">Add account</button>
           </div>
+          <div id="potList" class="stack"><div class="empty" data-loader="loadPots">Loading…</div></div>
         </div>
 
         <!-- Categories, and the names filed under them without asking (merchant rules) -->
@@ -940,8 +939,8 @@
 
   <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=20270101_groups"></script>
-  <script src="/people.js?v=20270101_groups"></script>
+  <script src="/app.js?v=20270101_cards2"></script>
+  <script src="/people.js?v=20270101_cards2"></script>
   <script src="/import.js?v=20261231_top5"></script>
 </body>
 </html>
