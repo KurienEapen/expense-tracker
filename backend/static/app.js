@@ -318,7 +318,7 @@ function addressSection() {
 function handleHashRouting() {
   const query = window.location.hash.split('?')[1];
   if (addressSection() === 'transactions' && query) readDatesFromHash(query);
-  const validSections = ['dashboard', 'transactions', 'review', 'budgets', 'analytics', 'upload', 'tags', 'people', 'names'];
+  const validSections = ['dashboard', 'transactions', 'review', 'budgets', 'categories', 'analytics', 'upload', 'tags', 'people', 'names'];
   if (!validSections.includes(addressSection())) history.replaceState(null, '', '#dashboard');
   showSection(addressSection());
 }
@@ -329,7 +329,8 @@ function sectionLoaders(sectionId) {
     transactions: [loadFullTransactions],
     tags: [loadTripsAndTags],
     review: [loadUnreviewedQueue],
-    budgets: [loadBudgets, loadMerchantRules, loadPots],
+    budgets: [loadBudgets, loadPots],
+    categories: [loadMerchantRules, loadCategoryCatalog],
     analytics: [loadAnalyticsTrends],
     people: [loadPeople],
     names: [loadNames],
@@ -353,12 +354,13 @@ function debounceSearch() {
 }
 
 function showSection(sectionId) {
-  const sections = ['sectionDashboard', 'sectionTransactions', 'sectionReview', 'sectionBudgets', 'sectionAnalytics', 'sectionTags', 'sectionUpload', 'sectionPeople', 'sectionNames'];
+  const sections = ['sectionDashboard', 'sectionTransactions', 'sectionReview', 'sectionBudgets', 'sectionCategories', 'sectionAnalytics', 'sectionTags', 'sectionUpload', 'sectionPeople', 'sectionNames'];
   const titleMap = {
     'dashboard': 'Overview',
     'transactions': 'Transactions',
     'analytics': 'Trends',
-    'budgets': 'Budgets & rules',
+    'budgets': 'Budgets',
+    'categories': 'Categories',
     'review': 'Review',
     'upload': 'Import',
     'tags': 'Trips & tags',
@@ -381,7 +383,7 @@ function showSection(sectionId) {
     const el = document.getElementById(id);
     if (!el) return;
     const matches = id === 'section' + sectionId.charAt(0).toUpperCase() + sectionId.slice(1);
-    el.style.display = matches ? (id === 'sectionDashboard' || id === 'sectionBudgets' ? 'grid' : 'flex') : 'none';
+    el.style.display = matches ? (id === 'sectionDashboard' ? 'grid' : 'flex') : 'none';
   });
 
   // Update nav highlight
@@ -1260,9 +1262,10 @@ async function dismissTxnDirect(txnId) {
 
 async function loadCategoryCatalog() {
   try {
-    const [list, customList] = await Promise.all([
+    const [list, customList, types] = await Promise.all([
       getJson('/categories/catalog', loadCategoryCatalog),
-      getJson('/categories/custom', loadCategoryCatalog)
+      getJson('/categories/custom', loadCategoryCatalog),
+      getJson('/categories/types', loadCategoryCatalog)
     ]);
     categoryList = list;
     typeOptions = null; // the filter's list is fetched again too
@@ -1270,52 +1273,65 @@ async function loadCategoryCatalog() {
 
     updateCategoryFilter();
 
-    const budgetSelect = document.getElementById('budgetCategorySelect');
-    if (budgetSelect) {
-      const curVal = budgetSelect.value;
-      budgetSelect.innerHTML = `<option value="">Select Category</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-      if (curVal && list.includes(curVal)) budgetSelect.value = curVal;
-    }
-
-    const ruleSelect = document.getElementById('ruleCategorySelect');
-    if (ruleSelect) {
-      const curVal = ruleSelect.value;
-      ruleSelect.innerHTML = `<option value="">Map To Category</option>` + list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-      if (curVal && list.includes(curVal)) ruleSelect.value = curVal;
-    }
-
-    // Render Category Manager list in sectionBudgets
-    const catalogListEl = document.getElementById('categoryCatalogList');
-    if (catalogListEl) {
-      catalogListEl.innerHTML = list.map(c => {
-        const own = customMap.get(c.toLowerCase());
-        return `
-          <div class="chip" style="cursor:default;">
-            <span>${escapeHtml(c)}</span>
-            ${own ? `<button type="button" class="btn-icon-only chip-delete" aria-label="Delete category ${escapeHtml(c)}" title="Delete" onclick="promptDeleteCustomCategory(${own.id})">${TRASH_ICON}</button>` : ''}
-          </div>
-        `;
-      }).join('');
-    }
+    const chip = c => {
+      const own = customMap.get(c.toLowerCase());
+      return `<div class="chip" style="cursor:default;"><span>${escapeHtml(c)}</span>
+        ${own ? `<button type="button" class="btn-icon-only chip-delete" aria-label="Delete category ${escapeHtml(c)}" title="Delete" onclick="promptDeleteCustomCategory(${own.id})">${TRASH_ICON}</button>` : ''}</div>`;
+    };
+    // Set aside is a type of its own when filing, but the money counts as spent
+    const spends = c => types.spending.includes(c) || c === 'Set aside';
+    const mine = list.filter(c => customMap.has(c.toLowerCase()));
+    const spending = [...mine, ...list.filter(c => spends(c) && !mine.includes(c))];
+    const group = (name, about, names, extra = '') => `<div class="category-group">
+      <div><h3>${name}</h3><p class="muted">${about}</p></div>
+      <div class="chip-list">${names.map(chip).join('')}${extra}</div></div>`;
+    document.getElementById('categoryCatalogList').innerHTML =
+      group('Spending', 'Money you spent', spending, '<button type="button" class="chip chip-add" onclick="openCategoryDialog()">+ Add category</button>')
+      + group('Income', 'Money you earned', types.income)
+      + group('Neither', 'Only moved around, not in your totals', list.filter(c => !spending.includes(c) && !types.income.includes(c)));
   } catch (err) {
     console.warn('Failed to load category catalog:', err);
   }
 }
 
-async function handleCreateCategory(e) {
-  e.preventDefault();
-  const input = document.getElementById('newCategoryInput');
-  const name = input ? input.value.trim() : '';
-  if (!name) return;
+// The small add and edit windows on Budgets and Categories
+const categoryOptions = first => `<option value="">${first}</option>` + categoryList.map(c => `<option>${escapeHtml(c)}</option>`).join('');
 
+function openFormDialog(title, onsubmit, fields, button, extra = '') {
+  openPeopleDialog(title, `<form class="people-form" onsubmit="event.preventDefault(); ${onsubmit}">
+    ${fields}
+    <div id="peopleDialogError" class="form-error" role="alert"></div>
+    <div class="dialog-actions">${extra}<button type="submit" class="btn btn-primary">${button}</button></div>
+  </form>`);
+}
+
+// Saves, closes and reloads; a refusal stays in the window, beside what was typed
+async function saveDialog(action) {
+  const button = document.querySelector('#peopleDialogBody [type=submit]');
+  button.disabled = true;
   try {
-    const added = await api('/categories', { name });
-    input.value = '';
-    await loadCategoryCatalog();
-    showToast(`Added ${added.name}`, 'success');
+    await action();
+    closePeopleDialog();
   } catch (err) {
-    showToast(err.message || 'Could not add that category', 'danger');
+    document.getElementById('peopleDialogError').textContent = err.message;
+  } finally {
+    button.disabled = false;
   }
+}
+
+function openCategoryDialog() {
+  openFormDialog('Add category', 'saveCategory()', `
+    <label for="newCategoryInput">Name</label>
+    <input type="text" id="newCategoryInput" class="input-control" placeholder="For example Pets" required maxlength="40" autocomplete="off">`, 'Add');
+  document.getElementById('newCategoryInput').focus();
+}
+
+function saveCategory() {
+  return saveDialog(async () => {
+    const { name } = await api('/categories', { name: document.getElementById('newCategoryInput').value.trim() });
+    loadCategoryCatalog();
+    showToast(`Added ${name}`, 'success');
+  });
 }
 
 // One in use says where its entries go first, so none is left under a name that is gone
@@ -1366,169 +1382,155 @@ async function executeDeleteCustomCategory(id) {
   }
 }
 
+let budgetsShown = [];
 async function loadBudgets() {
-  const container = document.getElementById('categoryBudgetsList');
-  if (!container) return;
-
   try {
-    const items = await getJson('/budgets', loadBudgets);
-
-    if (!items || items.length === 0) {
-      container.innerHTML = `<div data-loader="loadBudgets" style="color:var(--text-muted); padding:12px; text-align:center;">No custom category budgets set yet.</div>`;
-      return;
-    }
-
-    container.innerHTML = items.map(b => {
-      const spentFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(b.spent_inr);
-      const limitFormatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(b.monthly_budget_inr);
-
-      let badgeClass = 'status-active';
-      let badgeText = 'Healthy';
-      let barColor = 'var(--accent-success)';
-
-      if (b.status === 'exceeded') {
-        badgeClass = 'status-pending';
-        badgeText = 'Exceeded';
-        barColor = 'var(--accent-danger)';
-      } else if (b.status === 'warning') {
-        badgeClass = 'status-pending';
-        badgeText = '≥80% Alert';
-        barColor = 'var(--accent-warning)';
-      }
-
-      return `
-        <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:12px 14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-weight:600; font-size:14px; color:var(--text-primary);">${escapeHtml(b.category)}</span>
-              <span class="status-pill ${badgeClass}">${badgeText}</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-family:var(--font-mono); font-size:13px; color:var(--text-secondary);">${spentFormatted} / ${limitFormatted} (${b.percentage}%)</span>
-              <button onclick="deleteBudget(${b.id})" class="btn-icon btn-icon-danger" title="Delete Budget">
-                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-              </button>
-            </div>
-          </div>
-          <div class="progress-track" style="height:6px; margin-top:0;">
-            <div class="progress-fill" style="width: ${Math.min(100, b.percentage)}%; background-color: ${barColor};"></div>
-          </div>
-        </div>
-      `;
-    }).join('');
+    budgetsShown = await getJson('/budgets', loadBudgets);
   } catch (err) {
-    console.warn('Failed to load budgets:', err);
+    return; // the bar says so
   }
+  document.getElementById('categoryBudgetsList').innerHTML = budgetsShown.map(b => {
+    const left = b.monthly_budget_inr - b.spent_inr;
+    const color = { exceeded: 'var(--accent-danger)', warning: 'var(--accent-warning)' }[b.status] || 'var(--accent-success)';
+    return `<div class="list-row">
+      <div class="budget-main">
+        <div class="budget-line"><span>${escapeHtml(b.category)}</span>
+          <span class="muted">${left < 0 ? `${money(-left)} over` : `${money(left)} left of`} ${money(b.monthly_budget_inr)}</span></div>
+        <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, b.percentage)}%; background-color:${color};"></div></div>
+      </div>
+      <button type="button" class="chip" aria-label="Edit the ${escapeHtml(b.category)} budget" onclick="openBudgetDialog(${b.id})">Edit</button>
+    </div>`;
+  }).join('') || '<div class="empty" data-loader="loadBudgets">No budgets yet. Add one to see what is left each month.</div>';
 }
 
-async function handleSetBudget(e) {
-  e.preventDefault();
-  const category = document.getElementById('budgetCategorySelect').value;
-  const monthly_budget_inr = parseFloat(document.getElementById('budgetLimitInput').value);
+function openBudgetDialog(id) {
+  const budget = budgetsShown.find(b => b.id === id);
+  openFormDialog(budget ? `${budget.category} budget` : 'Add budget', `saveBudget(${budget ? id : ''})`, `
+    ${budget ? '' : `<label for="budgetCategory">Category</label>
+    <select id="budgetCategory" class="input-control" required>${categoryOptions('Choose a category')}</select>`}
+    <label for="budgetLimit">Limit for each month (₹)</label>
+    <input type="number" id="budgetLimit" class="input-control" inputmode="decimal" min="0.01" step="0.01" required value="${budget ? budget.monthly_budget_inr : ''}">`,
+    'Save', budget ? `<button type="button" class="btn btn-secondary" onclick="removeBudget(${id})">Remove</button>` : '');
+}
 
-  if (!category || !monthly_budget_inr || monthly_budget_inr <= 0) return;
-
-  try {
-    await api('/budgets', { category, monthly_budget_inr });
-    document.getElementById('budgetLimitInput').value = '';
+function saveBudget(id) {
+  return saveDialog(async () => {
+    const category = id ? budgetsShown.find(b => b.id === id).category : document.getElementById('budgetCategory').value;
+    await api('/budgets', { category, monthly_budget_inr: Number(document.getElementById('budgetLimit').value) });
     loadBudgets();
     loadSummaryStats();
-  } catch (err) {
-    console.error('Failed to save budget:', err);
-    showToast(err.message, 'danger');
-  }
+  });
 }
 
-async function deleteBudget(budgetId) {
-  if (!confirm('Remove this category budget limit?')) return;
-  try {
-    const res = await fetch(`/api/v1/budgets/${budgetId}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error(res.status);
-    loadBudgets();
-    loadSummaryStats();
-  } catch (err) {
-    console.error('Failed to delete budget:', err);
-    showToast('Could not remove that budget', 'danger');
-  }
+function removeBudget(id) {
+  const { category, monthly_budget_inr } = budgetsShown.find(b => b.id === id);
+  const reload = () => { loadBudgets(); loadSummaryStats(); };
+  return saveDialog(async () => {
+    await api(`/budgets/${id}`, undefined, 'DELETE');
+    reload();
+    offerPutBack(`Removed the ${category} budget`, () => api('/budgets', { category, monthly_budget_inr }), reload);
+  });
 }
+
+// For a removal that one more request puts back exactly
+function offerPutBack(message, restore, reload) {
+  showToast(message, 'info', { label: 'Undo', ms: 8000, onClick: () => restore().then(reload).catch(err => showToast(err.message, 'danger')) });
+}
+
+let rulesData = [];
+const openRuleGroups = new Set();
 
 async function loadMerchantRules() {
-  const container = document.getElementById('merchantRulesList');
-  if (!container) return;
-
   try {
-    const rules = await getJson('/rules/merchant', loadMerchantRules);
-
-    if (!rules || rules.length === 0) {
-      container.innerHTML = `<div data-loader="loadMerchantRules" style="color:var(--text-muted); padding:12px; text-align:center;">No merchant rules configured yet.</div>`;
-      return;
-    }
-
-    container.innerHTML = rules.map(r => `
-      <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-sm);">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-family:var(--font-mono); font-weight:600; font-size:13px; color:var(--text-primary);">${escapeHtml(r.merchant_pattern)}</span>
-          <span style="color:var(--text-muted); font-size:12px;">→</span>
-          <span class="issuer-badge">${escapeHtml(r.target_category)}</span>
-        </div>
-        <button onclick="deleteMerchantRule(${r.id})" class="btn-icon btn-icon-danger" title="Delete Rule">
-          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-        </button>
-      </div>
-    `).join('');
+    rulesData = await getJson('/rules/merchant', loadMerchantRules);
   } catch (err) {
-    console.warn('Failed to load merchant rules:', err);
+    return; // the bar says so
   }
+  rulesData.sort((x, y) => x.merchant_pattern.localeCompare(y.merchant_pattern));
+  showRules();
 }
 
-async function handleCreateRule(e) {
-  e.preventDefault();
-  const patternInput = document.getElementById('rulePatternInput');
-  const categorySelect = document.getElementById('ruleCategorySelect');
+// Rules are kept in small letters
+const ruleName = r => r.merchant_pattern.replace(/(^|\s)\S/g, letter => letter.toUpperCase());
 
-  const merchant_pattern = patternInput.value.trim();
-  const target_category = categorySelect.value;
-
-  if (!merchant_pattern || !target_category) return;
-
-  try {
-    const res = await fetch('/api/v1/rules/merchant', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ merchant_pattern, target_category })
-    });
-
-    if (res.ok) {
-      const rule = await res.json();
-      const entries = n => `${n} earlier ${n === 1 ? 'entry' : 'entries'}`;
-      showToast(rule.matched_count
-        ? `Rule saved. ${entries(rule.updated_count)} changed; any you filed yourself stay as they are.`
-        : `Rule saved, but no entry has exactly the name "${merchant_pattern}" yet.`, rule.matched_count ? 'success' : 'info');
-      patternInput.value = '';
-      categorySelect.value = '';
-      loadMerchantRules();
-      loadSummaryStats();
-      loadRecentTransactions();
-      loadUnreviewedQueue();
-    } else {
-      throw new Error(res.status);
-    }
-  } catch (err) {
-    console.error('Failed to create merchant rule:', err);
-    showToast('Could not save that rule', 'danger');
-  }
+// One row for each category, the fullest first. A search opens the rows it finds something in
+function showRules() {
+  const wanted = document.getElementById('ruleSearch').value.trim().toLowerCase();
+  const groups = new Map();
+  rulesData.filter(r => `${r.merchant_pattern}\n${r.target_category}`.toLowerCase().includes(wanted))
+    .forEach(r => groups.set(r.target_category, [...(groups.get(r.target_category) || []), r]));
+  const ordered = [...groups].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b));
+  document.getElementById('ruleSearchField').hidden = !rulesData.length;
+  document.getElementById('merchantRulesList').innerHTML = ordered.map(([category, rules], i) => {
+    const open = Boolean(wanted) || openRuleGroups.has(category);
+    return `<div class="rule-group">
+      <button type="button" class="list-button rule-row" aria-expanded="${open}" aria-controls="ruleGroup${i}" onclick="toggleRuleGroup(this, ${jsArg(category)})">
+        <span class="rule-category">${escapeHtml(category)}</span>
+        <span class="rule-names muted">${escapeHtml(rules.map(ruleName).join(', '))}</span>
+        <span class="rule-count muted">${rules.length}</span>
+        <span class="rule-arrow" aria-hidden="true">›</span>
+      </button>
+      <div id="ruleGroup${i}" class="chip-list" ${open ? '' : 'hidden'}>${rules.map(r => `<div class="chip" style="cursor:default;"><span>${escapeHtml(ruleName(r))}</span>
+        <button type="button" class="btn-icon-only chip-delete" aria-label="Stop filing ${escapeHtml(ruleName(r))} automatically" title="Remove" onclick="promptDeleteRule(${r.id})">✕</button></div>`).join('')}</div>
+    </div>`;
+  }).join('') || `<div class="empty" data-loader="loadMerchantRules">${wanted ? 'Nothing matches that. Try part of the name or the category.' : 'None yet. Add a shop to have its payments filed for you.'}</div>`;
 }
 
-async function deleteMerchantRule(ruleId) {
-  if (!confirm('Delete this custom merchant rule?')) return;
-  try {
-    const res = await fetch(`/api/v1/rules/merchant/${ruleId}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error(res.status);
+function toggleRuleGroup(button, category) {
+  const open = button.getAttribute('aria-expanded') !== 'true';
+  button.setAttribute('aria-expanded', open);
+  button.nextElementSibling.hidden = !open;
+  openRuleGroups[open ? 'add' : 'delete'](category);
+}
+
+function openRuleDialog() {
+  openFormDialog('Add a shop', 'saveRule()', `
+    <label for="ruleName">Name, exactly as it shows in Transactions</label>
+    <input type="text" id="ruleName" class="input-control" placeholder="For example Instamart" required autocomplete="off">
+    <label for="ruleCategory">Always file it under</label>
+    <select id="ruleCategory" class="input-control" required>${categoryOptions('Choose a category')}</select>`, 'Save');
+  document.getElementById('ruleName').focus();
+}
+
+function saveRule() {
+  return saveDialog(async () => {
+    const merchant_pattern = document.getElementById('ruleName').value.trim();
+    const rule = await api('/rules/merchant', { merchant_pattern, target_category: document.getElementById('ruleCategory').value });
+    showToast(rule.matched_count
+      ? `Saved. ${rule.updated_count} earlier ${rule.updated_count === 1 ? 'entry' : 'entries'} changed; any you filed yourself stay as they are.`
+      : `Saved, but no entry has exactly the name "${merchant_pattern}" yet.`, rule.matched_count ? 'success' : 'info');
+    openRuleGroups.add(rule.target_category); // so the new name can be seen
     loadMerchantRules();
+    loadSummaryStats();
+    loadRecentTransactions();
+    loadUnreviewedQueue();
+  });
+}
+
+function promptDeleteRule(id) {
+  const rule = rulesData.find(r => r.id === id);
+  const proceed = document.getElementById('confirmDialogProceedBtn');
+  document.getElementById('confirmDialogTitle').textContent = `Remove ${ruleName(rule)}?`;
+  document.getElementById('confirmDialogBody').textContent =
+    `New payments to ${ruleName(rule)} will no longer go into ${rule.target_category} on their own. Payments you already have stay as they are.`;
+  proceed.textContent = 'Remove';
+  proceed.disabled = false;
+  proceed.onclick = () => deleteMerchantRule(rule);
+  document.getElementById('confirmDialog').style.display = 'flex';
+}
+
+async function deleteMerchantRule(rule) {
+  const { id, merchant_pattern, target_category } = rule;
+  closeConfirmDialog();
+  try {
+    await api(`/rules/merchant/${id}`, undefined, 'DELETE');
   } catch (err) {
-    console.error('Failed to delete merchant rule:', err);
-    showToast('Could not delete that rule', 'danger');
+    return showToast(err.message, 'danger');
   }
+  loadMerchantRules();
+  // Deleting changed no entry, so putting it back must not either
+  offerPutBack(`${ruleName(rule)} is no longer filed automatically`,
+    () => api('/rules/merchant', { merchant_pattern, target_category, past_entries: false }), loadMerchantRules);
 }
 
 // A value passed to a handler written inside an HTML attribute: a JS string, then HTML-escaped

@@ -4,19 +4,26 @@ Rules for an account that collects money for a shared payment:
   - other people's deposits are not income
   - what the account pays out is not counted again
 """
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta
+from typing import Optional
 
 from sqlalchemy.orm import Session
 
 from app.categorizer.money_movement import POT_CONTRIBUTION, SELF_TRANSFER
 from app.models.pot import PotAccount, PotChange
+from app.models.raw_message import RawMessage
 from app.models.transaction import Transaction
 from app.parser.normalizer import is_self_account_transfer
 from app.services import set_aside
+from app.services.spend import IST, ist_date
 
 RULE = "account_rule"
 # Charges the bank takes from the account are real spending and stay as they are
 _PAYOUT_CATEGORIES = (None, "Uncategorized", SELF_TRANSFER, "Loans")
+_BALANCE = re.compile(r"\bbal(?:ance)?\b\.?:?\s*(?:is\s*)?(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d+)?)\s*(dr\b)?", re.I)
+_INSTALMENT = re.compile(r"\binstall?ment\b.{0,40}?(\d{4})\s+of\s+rs\.?\s*([\d,]+(?:\.\d+)?).{0,60}?\bdue\s+on\s+"
+                         r"(\d{2}/\d{2}/\d{4})", re.I | re.S)
 
 
 def _change(db: Session, pot: PotAccount, txn: Transaction, role: str, category: str, pair=None) -> None:
@@ -76,6 +83,90 @@ def apply_pots(db: Session) -> int:
                 changed += 1
     db.commit()
     return changed
+
+
+def _paise(amount: str) -> int:
+    return round(float(amount.replace(",", "")) * 100)
+
+
+def _bank_balance(entries) -> Optional[tuple]:
+    """(paise, entry) from the newest bank message that gives the account's balance."""
+    for txn in reversed(entries):
+        found = _BALANCE.search(txn.raw_message.body) if txn.raw_message else None
+        if found:
+            return _paise(found[1]) * (-1 if found[2] else 1), txn
+    return None
+
+
+def _next_payment(db: Session, payouts) -> Optional[dict]:
+    """The instalment the bank says is due, for a loan this account has paid before."""
+    paid_to = " ".join(f"{t.merchant_clean or ''} {t.merchant_raw or ''}" for t in payouts)
+    today = (datetime.utcnow() + IST).date()
+    for (body,) in db.query(RawMessage.body).filter(RawMessage.body.ilike("%instal%due on%")).order_by(
+            RawMessage.received_at_utc.desc()):
+        found = _INSTALMENT.search(body)
+        if not found or not re.search(rf"(?<!\d){found[1]}(?!\d)", paid_to):
+            continue
+        try:
+            due = datetime.strptime(found[3], "%d/%m/%Y").date()
+        except ValueError:
+            continue
+        # Only the newest message for the loan counts: an older one is out of date
+        return {"amount_inr": _paise(found[2]) / 100.0, "on": due.isoformat()} if due >= today else None
+    return None
+
+
+def summary(db: Session, pot: PotAccount) -> dict:
+    from app.services.people import merchant_names  # here, to avoid an import loop
+    live = db.query(Transaction).filter(Transaction.status != "ignored")
+    entries = live.filter(Transaction.issuer == pot.issuer, Transaction.card_last4 == pot.card_last4).order_by(
+        Transaction.transacted_at_utc, Transaction.id).all()
+    known = merchant_names(db)
+
+    def name(t: Transaction) -> str:
+        bank = t.merchant_clean or t.merchant_raw or "No name"
+        return t.own_name or known.get(t.merchant_clean, (bank, None))[0]
+
+    people, payouts, shared = {}, [], []
+    for t in entries:
+        if t.transaction_type == "credit":
+            mine = t.category == SELF_TRANSFER or is_self_account_transfer(t.merchant_clean)
+            person = people.setdefault((mine, "You" if mine else name(t)), [0, []])
+            person[0] += t.amount_paise
+            month = ist_date(t).strftime("%Y-%m")
+            if month not in person[1]:
+                person[1].append(month)
+            continue
+        if t.category in _PAYOUT_CATEGORIES:
+            shared.append(t)
+        payouts.append({
+            "id": t.id, "date": ist_date(t).isoformat(), "amount_inr": t.amount_paise / 100.0, "notes": t.notes,
+            "name": t.own_name or ("Loan payment" if pot.category == "Loans" else f"{pot.category} payment")
+            if t in shared else name(t),
+            "category": pot.category if t in shared else t.category})
+
+    seen = _bank_balance(entries)
+    balance = None
+    if seen:
+        later = entries[entries.index(seen[1]) + 1:]
+        balance = {
+            "amount_inr": (seen[0] + sum(t.amount_paise if t.transaction_type == "credit" else -t.amount_paise
+                                         for t in later)) / 100.0,
+            "on": ist_date(seen[1]).isoformat(), "entries_since": len(later),
+            # Banks often send no message for the payment out, so a balance goes out of date in days
+            "may_be_less": not any(t in shared for t in later)
+            and datetime.utcnow() - seen[1].transacted_at_utc > timedelta(days=5)}
+    first = live.order_by(Transaction.transacted_at_utc).first()
+    return {
+        "ledger_from": ist_date(first).isoformat() if first else None,
+        "balance": balance,
+        "in_inr": sum(paise for paise, _ in people.values()) / 100.0,
+        "out_inr": round(sum(p["amount_inr"] for p in payouts), 2),
+        "people": [{"name": who, "amount_inr": paise / 100.0, "months": months} for (mine, who), (paise, months)
+                   in sorted(people.items(), key=lambda p: (not p[0][0], -p[1][0], p[0][1]))],
+        "payouts": payouts[::-1],
+        "next_payment": _next_payment(db, shared),
+    }
 
 
 def remove_pot(db: Session, pot: PotAccount) -> None:

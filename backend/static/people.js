@@ -322,101 +322,162 @@ function settleRest(personId) {
 
 
 // ----- accounts that collect a shared payment -----
+let potsData = { pots: [], accounts: [] };
 async function loadPots() {
-  let data;
   try {
-    data = await getJson('/pot-accounts', loadPots);
+    potsData = await getJson('/pot-accounts', loadPots);
   } catch (e) {
     return;
   }
-  const taken = new Set(data.pots.map(p => p.issuer + p.card_last4));
-  document.getElementById('potAccount').innerHTML = '<option value="">Choose an account</option>' + data.accounts
-    .filter(a => !taken.has(a.issuer + a.card_last4))
-    .map(a => `<option value="${escapeHtml(a.issuer + '|' + a.card_last4)}">${escapeHtml(a.issuer)} ··${escapeHtml(a.card_last4)}</option>`).join('');
-  document.getElementById('potList').innerHTML = data.pots.map(potHtml).join('');
-  showPotKind();
+  document.getElementById('potList').innerHTML = potsData.pots.map(potHtml).join('')
+    || '<div class="empty" data-loader="loadPots">None yet. Add one if you put money aside, or several people pay into one account.</div>';
 }
 
-function togglePotAdd(open = document.getElementById('potAdd').hidden) {
-  document.getElementById('potAdd').hidden = !open;
-  const toggle = document.getElementById('potAddToggle');
-  toggle.textContent = open ? 'Close' : 'Add account';
-  toggle.setAttribute('aria-expanded', open);
-  if (open) document.getElementById('potAccount').focus();
+const potName = p => `${p.issuer} ··${p.card_last4}`;
+const potDay = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+const potMonth = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+
+const payoutHtml = t => `<div class="list-row payout-row"><div>${escapeHtml(t.name)}<div class="muted">${potDay(t.date)} · ${escapeHtml(t.category)}</div></div>${noteHtml(t)}<span class="payout-amount">${money(t.amount_inr)}</span></div>`;
+
+// Two shapes: several people paying in, or money put by
+const potIcon = aside => `<span class="trip-banner-icon" aria-hidden="true"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">${aside
+  ? '<path d="M4 7h16v13H4zM3 4h18v3H3zM12 11v5M9.5 13.5L12 16l2.5-2.5"/>'
+  : '<path d="M9 11a4 4 0 100-8 4 4 0 000 8M2 21v-1a6 6 0 016-6h2a6 6 0 016 6v1M16 3.5a4 4 0 010 7M18 14.5a6 6 0 014 5.5v1"/>'}</svg></span>`;
+
+// A row that opens, like the ones in Auto-filing
+const potFold = (label, count, inside) => `<details class="pot-fold"><summary><span>${label}</span>${count ? `<span class="rule-count muted">${count}</span>` : ''}</summary>
+        <div class="pot-fold-body">${inside}</div></details>`;
+
+// A shared account: what the bank says is in it, what went in and out, and who paid
+function sharedHtml(p, figure) {
+  const b = p.balance;
+  const months = list => list.map(m => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'short', year: 'numeric' })).join(', ');
+  const since = p.ledger_from ? `Paid in and out are since ${potMonth(p.ledger_from)}.` : '';
+  const source = !b ? 'The bank has not sent a balance for this account yet.'
+    : b.entries_since ? `From the bank's balance on ${potDay(b.on)} and the entries since.` : `The bank's balance on ${potDay(b.on)}.`;
+  const missing = b && b.may_be_less ? ' No payment out seen since then, so there may be less in it now.' : '';
+  return `<dl class="pot-figures">
+        ${b ? figure('In the account', b.amount_inr) : ''}${figure('Paid in', p.in_inr)}${figure('Paid out', p.out_inr)}
+      </dl>
+      <p class="muted">${source}${missing} ${since}</p>
+      ${p.next_payment ? `<p>Next loan payment: ${money(p.next_payment.amount_inr)}, due ${potDay(p.next_payment.on)}</p>` : ''}
+      ${p.people.length ? potFold('Who paid in', p.people.length, p.people.map(x => `<div class="list-row"><div>${escapeHtml(x.name)}<div class="muted">${months(x.months)}</div></div><span class="payout-amount">${money(x.amount_inr)}</span></div>`).join('')) : ''}`;
 }
 
-// Every account gets the same box: what it is, its figures if it has any, and the rare controls folded away
+// What it is, its figures, and the rare controls folded away
 function potHtml(p) {
   const aside = p.kind === 'set_aside';
-  const day = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
-  const name = `${escapeHtml(p.issuer)} ··${escapeHtml(p.card_last4)}`;
+  const name = escapeHtml(potName(p));
   const tracked = aside && p.expected_inr !== null;
   const figure = (label, amount) => `<div><dt>${label}</dt><dd>${money(amount)}</dd></div>`;
+  const before = Math.max(0, p.earlier_inr); // what was in it before the ledger began
+  const note = !tracked ? `Counts only from ${p.ledger_from ? potMonth(p.ledger_from) : 'the first entry'}. Add the balance to include what was already in it.`
+    : before ? `${money(before)} before ${p.ledger_from ? potMonth(p.ledger_from) : 'the first entry'} + ${money(p.in_inr)} since` : '';
+  const payouts = p.payouts.length ? potFold('What it was used for', p.payouts.length, p.payouts.map(payoutHtml).join('')) : '';
   return `
-    <section class="pot-card" aria-label="${name}">
-      <h3>${name}</h3>
-      <p class="muted">${aside ? `Set aside, ${money(p.monthly_inr)} a month` : `Shared payment, your share counts as ${escapeHtml(p.category)}`}</p>
+    <section class="panel pot-card" aria-label="${name}">
+      <div class="panel-header">
+        ${potIcon(aside)}
+        <div class="pot-name"><h3>${name}</h3>
+          <p class="muted">${aside ? `Set aside, ${money(p.monthly_inr)} a month` : `Shared payment, your share counts as ${escapeHtml(p.category)}`}</p></div>
+        ${aside ? `<button type="button" class="chip" aria-label="${tracked ? 'Update' : 'Add'} balance for ${name}" onclick="openBalanceDialog(${p.id})">${tracked ? 'Update' : 'Add'} balance</button>` : ''}
+      </div>
       ${aside ? `<dl class="pot-figures">
-        ${p.earlier_inr > 0 ? figure('Already there', p.earlier_inr) : p.earlier_inr < 0 ? figure('Missing from entries', -p.earlier_inr) : ''}
-        ${figure('Set aside', p.in_inr)}${figure('Used', p.used_inr)}${figure('Left', p.left_inr)}
+        ${figure('Left', p.left_inr)}${figure('Set aside', p.in_inr + before)}
+        ${p.earlier_inr < 0 ? figure('Missing from entries', -p.earlier_inr) : ''}${figure('Used', p.used_inr)}
         ${p.to_put_back_inr ? figure('Still to put back', p.to_put_back_inr) : ''}
         ${tracked && p.expected_inr !== p.left_inr ? figure('Should be in the bank', p.expected_inr) : ''}
-      </dl>` : ''}
-      ${aside && p.payouts.length ? `<details><summary>What it was used for (${p.payouts.length})</summary>
-        ${p.payouts.map(t => `<div class="list-row"><span>${escapeHtml(t.name)}<small class="muted"> ${day(t.date)} · ${escapeHtml(t.category)}</small></span><span>${money(t.amount_inr)}</span></div>`).join('')}
-      </details>` : ''}
-      <details><summary>Settings</summary>
-        ${aside ? `<p class="muted">${tracked ? `Bank balance worked out from ${money(p.balance_inr)} on ${day(p.balance_on)}. If the bank shows something else, an entry may be missing.`
-          : 'Optional: enter the bank balance to keep track of what should be there.'}</p>
-        <form class="pot-form" onsubmit="setPotBalance(event, ${p.id})">
-          <label>Bank balance (₹) <input name="amount" class="input-control" type="number" inputmode="decimal" min="0" step="0.01" required></label>
-          <label>On <input name="on" class="input-control" type="date" value="${istToday()}" max="${istToday()}" required></label>
-          <button type="submit" class="btn btn-primary">Save</button>
-          ${tracked ? `<button type="button" class="btn btn-secondary" onclick="savePotBalance(${p.id}, {})">Stop tracking</button>` : ''}
-        </form>` : ''}
-        <button type="button" class="chip" onclick="removePot(${p.id})">Remove this account</button>
-      </details>
+      </dl>
+      ${note ? `<p class="muted">${note}</p>` : ''}` : sharedHtml(p, figure)}
+      ${payouts}
+      ${potFold('Settings', 0, `${tracked ? `<button type="button" class="chip" onclick="stopPotBalance(${p.id})">Stop tracking the balance</button>` : ''}
+        <button type="button" class="chip" onclick="removePot(${p.id})">Remove this account</button>`)}
     </section>`;
+}
+
+function openPotDialog() {
+  const taken = new Set(potsData.pots.map(p => p.issuer + p.card_last4));
+  openFormDialog('Add account', 'addPot()', `
+    <label for="potAccount">Account</label>
+    <select id="potAccount" class="input-control" required><option value="">Choose an account</option>${potsData.accounts
+      .filter(a => !taken.has(a.issuer + a.card_last4))
+      .map(a => `<option value="${escapeHtml(a.issuer + '|' + a.card_last4)}">${escapeHtml(potName(a))}</option>`).join('')}</select>
+    <label for="potKind">What it is for</label>
+    <select id="potKind" class="input-control" onchange="showPotKind()" aria-describedby="potKindNote">
+      <option value="shared">One payment several people pay into</option><option value="set_aside">Money I set aside for a purpose</option>
+    </select>
+    <p id="potKindNote" class="muted"></p>
+    <div id="potSharedFields" class="stack">
+      <div><label for="potCategory">Count your share as</label>
+        <select id="potCategory" class="input-control"><option>Loans</option><option>Bills &amp; Utilities</option><option>Other</option></select></div>
+    </div>
+    <div id="potAsideFields" class="stack">
+      <div><label for="potMonthly">Set aside each month (₹)</label>
+        <input id="potMonthly" class="input-control" type="number" inputmode="decimal" min="0.01" step="0.01"></div>
+      <div><label for="potBalance">How much is in it today? (₹, optional)</label>
+        <input id="potBalance" class="input-control" type="number" inputmode="decimal" min="0" step="0.01" aria-describedby="potBalanceNote">
+        <p id="potBalanceNote" class="muted">With it, money that was there before your first entry counts too.</p></div>
+    </div>`, 'Add');
+  showPotKind();
 }
 
 function showPotKind() {
   const aside = document.getElementById('potKind').value === 'set_aside';
-  document.getElementById('potCategoryField').hidden = aside;
-  document.getElementById('potMonthlyField').hidden = !aside;
+  document.getElementById('potSharedFields').style.display = aside ? 'none' : '';
+  document.getElementById('potAsideFields').style.display = aside ? '' : 'none';
   document.getElementById('potMonthly').required = aside;
   document.getElementById('potKindNote').textContent = aside
     ? 'Your monthly transfer counts as Set aside. Other transfers between this account and your own are money borrowed or put back, and never count.'
     : 'For example a loan EMI. Deposits from other people are not income.';
 }
 
-function setPotBalance(event, id) {
-  event.preventDefault();
-  const form = event.target;
-  savePotBalance(id, { balance_inr: Number(form.elements.amount.value), on: form.elements.on.value });
-}
-
-async function savePotBalance(id, body) {
-  try {
-    await api(`/pot-accounts/${id}/balance`, body, 'PUT');
-    showToast('Saved', 'success');
-    loadPots();
-  } catch (e) {
-    showToast(e.message, 'danger');
-  }
-}
-
-async function addPot(event) {
-  event.preventDefault();
-  const [issuer, card_last4] = document.getElementById('potAccount').value.split('|');
-  const kind = document.getElementById('potKind').value;
-  const extra = kind === 'set_aside' ? { monthly_inr: Number(document.getElementById('potMonthly').value) }
-    : { category: document.getElementById('potCategory').value };
-  try {
+function addPot() {
+  return saveDialog(async () => {
+    const [issuer, card_last4] = document.getElementById('potAccount').value.split('|');
+    const kind = document.getElementById('potKind').value;
+    const balance = document.getElementById('potBalance').value;
+    const extra = kind !== 'set_aside' ? { category: document.getElementById('potCategory').value }
+      : { monthly_inr: Number(document.getElementById('potMonthly').value), balance_inr: balance === '' ? null : Number(balance) };
     const result = await api('/pot-accounts', { issuer, card_last4, kind, ...extra });
     showToast(`Saved. ${result.changed} entries adjusted.`, 'success');
-    togglePotAdd(false);
     loadPots();
     loadSummaryStats();
+  });
+}
+
+function openBalanceDialog(id) {
+  const pot = potsData.pots.find(p => p.id === id);
+  openFormDialog(`Balance of ${potName(pot)}`, `savePotBalance(${id})`, `
+    ${pot.expected_inr === null ? '' : `<p class="muted">Worked out from ${money(pot.balance_inr)} on ${potDay(pot.balance_on)}, it should be ${money(pot.expected_inr)} now.</p>`}
+    <label for="balanceAmount">What the bank shows (₹)</label>
+    <input id="balanceAmount" class="input-control" type="number" inputmode="decimal" min="0" step="0.01" required>
+    <label for="balanceOn">On</label>
+    <input id="balanceOn" class="input-control" type="date" value="${istToday()}" max="${istToday()}" required>`, 'Save');
+  document.getElementById('balanceAmount').focus();
+}
+
+async function savePotBalance(id) {
+  let difference;
+  await saveDialog(async () => {
+    ({ difference_inr: difference } = await api(`/pot-accounts/${id}/balance`,
+      { balance_inr: Number(document.getElementById('balanceAmount').value), on: document.getElementById('balanceOn').value }, 'PUT'));
+    loadPots();
+    if (!difference) showToast('Saved', 'success');
+  });
+  // Said in a window, not a passing note: it may mean an entry never reached the ledger
+  if (difference) openPeopleDialog('Balance saved', `
+    <p>The bank has ${money(Math.abs(difference))} ${difference < 0 ? 'less' : 'more'} than expected. ${difference < 0 ? 'A payment' : 'Money that came in'} may be missing from your entries.</p>
+    <div class="dialog-actions">
+      <a class="btn btn-secondary" href="#transactions" onclick="closePeopleDialog()">See transactions</a>
+      <button type="button" class="btn btn-primary" onclick="closePeopleDialog()">Done</button>
+    </div>`);
+}
+
+async function stopPotBalance(id) {
+  try {
+    await api(`/pot-accounts/${id}/balance`, {}, 'PUT');
+    showToast('Saved', 'success');
+    loadPots();
   } catch (e) {
     showToast(e.message, 'danger');
   }

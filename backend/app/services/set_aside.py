@@ -5,7 +5,7 @@ Rules for an account that holds money put aside for one purpose, such as helping
   - money borrowed from it for a while, and put back, is neither
 Everything below is worked out from the entries, so correcting one corrects the figures.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
 from sqlalchemy import or_
@@ -135,6 +135,26 @@ def looks_regular(db: Session, txn: Transaction) -> bool:
                                                       PotAccount.monthly_paise == txn.amount_paise))
 
 
+def _expected(pot: PotAccount, members, pairs, given, until: Optional[datetime] = None) -> Optional[int]:
+    """What the bank should hold, worked out from the last balance entered."""
+    if pot.balance_paise is None:
+        return None
+    arrived = {t.id for t in pairs.values()}
+    after = lambda t: t.transacted_at_utc > pot.balance_at_utc and (until is None or t.transacted_at_utc <= until)
+    return (pot.balance_paise
+            + sum(t.amount_paise if t.transaction_type == "credit" else -t.amount_paise for t in members if after(t))
+            # sent, and not seen arriving yet
+            + sum(t.amount_paise for t in given if t.id not in arrived and after(t)))
+
+
+def difference(db: Session, pot: PotAccount, balance_paise: int, at: datetime) -> Optional[int]:
+    """How far a new balance is from the one expected then. None when there is nothing to compare with."""
+    if pot.balance_paise is None or at < pot.balance_at_utc:
+        return None
+    pairs = _pairs(db, pot)
+    return balance_paise - _expected(pot, _members(db, pot), pairs, _set_aside(db, pot, pairs), at)
+
+
 def summary(db: Session, pot: PotAccount) -> dict:
     from app.services.people import merchant_names  # here, to avoid an import loop
     members, pairs = _members(db, pot), _pairs(db, pot)
@@ -153,7 +173,7 @@ def summary(db: Session, pot: PotAccount) -> dict:
             payouts.append({
                 "id": t.id, "date": ist_date(t).isoformat(), "amount_inr": t.amount_paise / 100.0,
                 "name": names.get(t.merchant_clean, (t.merchant_clean or t.merchant_raw or "No name", None))[0] if not t.own_name else t.own_name,
-                "category": t.category or "Uncategorized"})
+                "category": t.category or "Uncategorized", "notes": t.notes})
         elif _is_mine(pot, t):
             sent = pairs.get(t.id)
             if sent and sent.id in given_ids:
@@ -165,19 +185,13 @@ def summary(db: Session, pot: PotAccount) -> dict:
             # Never below zero: what was borrowed before the ledger began is not in it
             to_put_back = max(0, to_put_back - t.amount_paise)
 
-    expected: Optional[int] = None
-    if pot.balance_paise is not None:
-        since = [t for t in members if t.transacted_at_utc > pot.balance_at_utc]
-        arrived = {t.id for t in pairs.values()}
-        expected = (pot.balance_paise
-                    + sum(t.amount_paise if t.transaction_type == "credit" else -t.amount_paise for t in since)
-                    # sent, and not seen arriving yet
-                    + sum(t.amount_paise for t in given
-                          if t.id not in arrived and t.transacted_at_utc > pot.balance_at_utc))
+    expected = _expected(pot, members, pairs, given)
     # Everything in the account is put aside, also from before the ledger began: with a real
     # balance to go by, what is left is what the bank holds and what is still to be put back
     left = total_in - used if expected is None else expected + to_put_back
+    first = _live(db).order_by(Transaction.transacted_at_utc).first()
     return {
+        "ledger_from": ist_date(first).isoformat() if first else None,
         "earlier_inr": (left + used - total_in) / 100.0,
         "in_inr": total_in / 100.0, "used_inr": used / 100.0, "left_inr": left / 100.0,
         "to_put_back_inr": to_put_back / 100.0,

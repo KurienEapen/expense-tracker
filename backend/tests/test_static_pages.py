@@ -1,4 +1,5 @@
 """The website has no script tests, so these guard what a page edit can quietly break."""
+import re
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
@@ -54,3 +55,10 @@ def test_every_page_can_be_reached_from_the_phone_menu():
 def test_no_id_is_used_twice():
     """The script finds everything by id, so a second copy of one (a filter, say) stops working."""
     assert [i for i, n in Counter(read_page().ids).items() if n > 1] == []
+
+
+def test_no_script_name_is_used_twice():
+    """The scripts share one space, so a second function of the same name quietly replaces the first."""
+    names = [name for script in INDEX.parent.glob("*.js")
+             for name in re.findall(r"^(?:async )?(?:function|const|let) +(\w+)", script.read_text(encoding="utf-8"), re.M)]
+    assert [n for n, count in Counter(names).items() if count > 1] == []

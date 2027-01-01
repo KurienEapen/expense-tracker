@@ -25,6 +25,7 @@ class PotIn(BaseModel):
     category: str = "Loans"
     kind: str = "shared"
     monthly_inr: Optional[rupees("The monthly amount")] = None
+    balance_inr: Optional[rupees("The balance", zero_ok=True)] = None  # in it today, if given
 
 
 class BalanceIn(BaseModel):
@@ -40,6 +41,8 @@ def _shown(db: Session, p: PotAccount) -> dict:
         shown.update(set_aside.summary(db, p), monthly_inr=(p.monthly_paise or 0) / 100.0,
                      balance_inr=None if p.balance_paise is None else p.balance_paise / 100.0,
                      balance_on=(p.balance_at_utc + IST).date().isoformat() if p.balance_at_utc else None)
+    else:
+        shown.update(svc.summary(db, p))
     return shown
 
 
@@ -68,6 +71,8 @@ def add_pot(payload: PotIn, db: Session = Depends(get_db)):
     pot = PotAccount(issuer=payload.issuer, card_last4=payload.card_last4, kind=payload.kind,
                      monthly_paise=round(payload.monthly_inr * 100) if aside else None,
                      category=SET_ASIDE if aside else normalize_category_name(payload.category))
+    if aside and payload.balance_inr is not None:
+        pot.balance_paise, pot.balance_at_utc = round(payload.balance_inr * 100), datetime.utcnow()
     db.add(pot)
     db.commit()
     return {"id": pot.id, "changed": svc.apply_pots(db)}
@@ -83,14 +88,17 @@ def set_balance(pot_id: int, payload: BalanceIn, db: Session = Depends(get_db)):
     on = payload.on or today
     if on > today:
         raise HTTPException(422, "The date can't be in the future")
+    differs = None
     if payload.balance_inr is None:
         pot.balance_paise = pot.balance_at_utc = None
     else:
-        pot.balance_paise = round(payload.balance_inr * 100)
+        balance = round(payload.balance_inr * 100)
         # Today's balance is the one right now; an earlier day's is the one it closed with
-        pot.balance_at_utc = now if on == today else period_bounds(on, on)[1] - datetime.resolution
+        at = now if on == today else period_bounds(on, on)[1] - datetime.resolution
+        differs = set_aside.difference(db, pot, balance, at)
+        pot.balance_paise, pot.balance_at_utc = balance, at
     db.commit()
-    return _shown(db, pot)
+    return {**_shown(db, pot), "difference_inr": None if differs is None else differs / 100.0}
 
 
 @router.delete("/{pot_id}")
