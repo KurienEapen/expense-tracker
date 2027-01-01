@@ -16,6 +16,7 @@ class MerchantRuleRequest(BaseModel):
     merchant_pattern: Optional[str] = None
     category: Optional[str] = None
     target_category: Optional[str] = None
+    past_entries: bool = True  # False when a deleted rule is put back
 
     @property
     def rule_pattern(self) -> str:
@@ -104,7 +105,7 @@ def create_or_update_merchant_rule(
     matching = db.query(Transaction).filter(
         Transaction.status != "ignored",
         func.lower(func.trim(Transaction.merchant_clean)) == clean_pattern
-    ).all()
+    ).all() if payload.past_entries else []
     updated = 0
     for txn in matching:
         by_hand = txn.category != "Uncategorized" and (txn.review_source or "auto") not in _CHOSEN_BY_APP

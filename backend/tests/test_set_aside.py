@@ -177,3 +177,36 @@ def test_what_is_left_includes_money_from_before_the_ledger(client, db):
     # The bank holds less than the entries say: one is missing
     client.put(f"/api/v1/pot-accounts/{pot_id}/balance", json={"balance_inr": 100, "on": (now - timedelta(days=3)).date().isoformat()})
     assert earlier() == -600
+
+
+def test_an_account_can_be_added_with_what_is_in_it(client, db):
+    now = datetime.utcnow()
+    _txn(db, "BankB", "2222", "debit", 300, now - timedelta(days=4), "Donation", "Test Relative")
+    account = {"issuer": "BankB", "card_last4": "2222", "kind": "set_aside", "monthly_inr": 1000}
+    assert client.post("/api/v1/pot-accounts", json={**account, "balance_inr": -1}).status_code == 422
+    assert client.post("/api/v1/pot-accounts", json={**account, "balance_inr": 5000}).status_code == 200
+    fund = _fund(client)
+    assert (fund["left_inr"], fund["used_inr"], fund["earlier_inr"]) == (5000, 300, 5300)
+    assert fund["ledger_from"] == (now - timedelta(days=4) + timedelta(hours=5, minutes=30)).date().isoformat()
+
+
+def test_a_new_balance_says_how_far_it_is_from_the_expected_one(client, db):
+    now = datetime.utcnow()
+    _txn(db, "BankB", "2222", "debit", 100, now - timedelta(days=9), "Donation", "Test Relative")
+    pot_id = _setup(client)
+    day = lambda ago: (now + timedelta(hours=5, minutes=30) - timedelta(days=ago)).date().isoformat()
+
+    def save(amount, ago):
+        res = client.put(f"/api/v1/pot-accounts/{pot_id}/balance", json={"balance_inr": amount, "on": day(ago)})
+        return res.json()["difference_inr"]
+
+    assert save(5000, 8) is None  # the first one has nothing to compare with
+    for ago, amount in ((6, 200), (2, 1000)):
+        txn = _txn(db, "BankB", "2222", "debit", amount, now - timedelta(days=ago), "Donation", "Test Relative")
+        txn.fund_id = pot_id
+    db.commit()
+    # Only what was paid by that day is taken off
+    assert save(4800, 4) == 0
+    assert save(3300, 0) == -500
+    assert save(3300, 0) == 0
+    assert save(9999, 5) is None  # a day before the last balance

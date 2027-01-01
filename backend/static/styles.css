@@ -262,6 +262,7 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
   border-radius: var(--radius-md); font-size: 13px;
 }
 .input-control:focus { border-color: var(--accent-primary); }
+.input-control:focus-visible { outline-offset: -1px; } /* one line with the border, clear of the label */
 .filters { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
 .filters #searchInput { flex: 2 1 220px; }
 .filters .picker-button { flex: 1 1 130px; width: auto; min-width: 0; }
@@ -624,20 +625,46 @@ button.chip:hover, .chip.selected { border-color: var(--accent-primary); color: 
 .sort-mark { display: inline-block; width: 14px; margin-left: 2px; opacity: .45; }
 th[aria-sort] .sort-mark { opacity: 1; }
 
-.pot-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 10px 0; }
-.pot-form label { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 13px; }
-.pot-form .input-control { min-height: 40px; min-width: 220px; }
-.pot-form [hidden] { display: none; }
-#potList { margin-top: 14px; }
-.pot-card { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 14px 16px 6px; }
+.pot-card { padding: 14px 0 4px; }
+.pot-card + .pot-card { border-top: 1px solid var(--border-subtle); }
 .pot-card h3 { margin: 0; font-size: 15px; font-weight: 600; }
-.pot-card > p { margin: 2px 0 6px; }
+#sectionBudgets .panel-header > button { flex: none; }
+.pot-card p { margin: 2px 0 6px; }
 .pot-card .list-row > span:last-child { flex: none; }
 .pot-card details .chip { margin-bottom: 10px; }
 .pot-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 12px 0 8px; }
 .pot-figures dt { color: var(--text-secondary); font-size: 13px; }
 .pot-figures dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pot-card summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent-primary); }
+
+/* Budgets and Categories */
+.budget-main { flex: 1; min-width: 0; }
+.budget-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-bottom: 8px; }
+.chip-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.chip-list[hidden] { display: none; }
+.category-group { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 8px 16px; padding: 16px 0; border-top: 1px solid var(--border-subtle); }
+.category-group:last-child { padding-bottom: 0; }
+.category-group h3 { font-size: 14px; font-weight: 500; }
+.category-group .chip-list { margin: 0; align-content: start; }
+.chip-add, button.chip-add:hover { background: var(--accent-primary); border-color: var(--accent-primary); color: var(--on-accent); font-weight: 600; }
+button.chip-add:hover { filter: brightness(1.08); }
+#ruleSearchField label { display: block; margin-bottom: 6px; }
+.rule-group + .rule-group { border-top: 1px solid var(--border-subtle); }
+.rule-row { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto 12px; align-items: center; gap: 0 16px; min-height: 48px; padding: 0; }
+.rule-category { font-weight: 500; }
+.rule-names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-count { font-variant-numeric: tabular-nums; }
+.rule-arrow { color: var(--text-muted); text-align: center; }
+[aria-expanded="true"] > .rule-arrow { transform: rotate(90deg); }
+[aria-expanded="true"] > .rule-names { visibility: hidden; } /* they are all below; the row keeps its height */
+.rule-group .chip-list { margin: 0 0 16px; }
+.rule-group .chip { overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .category-group { grid-template-columns: minmax(0, 1fr); }
+  .rule-row { grid-template-columns: minmax(0, 1fr) auto 12px; padding: 10px 0; }
+  .rule-names { grid-row: 2; grid-column: 1; }
+  [aria-expanded="true"] > .rule-names { display: none; }
+}
 .set-aside-note { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
 #editMerchantOptions.no-remember label:has(#editRemember) { display: none; }
 #editMessage { margin-top: 8px; }
